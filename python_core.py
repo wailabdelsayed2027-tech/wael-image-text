@@ -198,7 +198,7 @@ def _borrow(target, valid, resid, fill, offsets):
     return todo
 
 
-def _erase(erase, grow=None, protect=True):
+def _erase(erase, grow=None, protect=True, halo=True):
     """نفس المسح، بس على الحتة اللي فيها مسح وحواليها (أسرع بكتير)، ومع التقاط الأطراف الباهتة."""
     if not erase.any():
         return STATE["img"].copy()
@@ -206,8 +206,8 @@ def _erase(erase, grow=None, protect=True):
     if grow is None:
         grow = max(2, s // 6)
     # أطراف الحروف الباهتة (ضغط JPEG / غباشة): بكسل باهت لازق في الحبر = جزء منه
-    halo = STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"])
-    erase = erase | halo
+    if halo:
+        erase = erase | (STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"]))
     H, W = erase.shape
     ys, xs = np.where(erase)
     P = 31 * s + 16
@@ -533,7 +533,7 @@ def erase_mask_bytes(boxes_json, protect=True, brush=None):
     return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
 
 
-def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
+def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06, target=""):
     """
     يفصل الختم (لون مختلف عن الكلام) جوه المستطيل بطريقة فصل الألوان:
     كل بكسل = ورقة × (حبر الختم) × (حبر الكلام). بنحسب نسبة كل حبر،
@@ -553,6 +553,15 @@ def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
         d = vp[np.argmax(np.linalg.norm(vp, axis=-1))]
         d = d / (np.linalg.norm(d) + 1e-6)
         sel = ((v / mag[..., None]) @ d > 0.97) & (mag > 0.1)
+    elif target:                                                # لون الختم المختار (أزرق مثلًا)
+        t = np.array([int(target.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
+        d = 1 - t / 255.0; d /= np.linalg.norm(d) + 1e-6
+        u = v / mag[..., None]
+        sel = (u @ d > 0.93) & (mag > 0.12) & (chroma > 0.10)
+        if sel.sum() < 60:
+            return json.dumps({"ok": False, "msg": "مش لاقي ختم باللون ده في الصورة"})
+        d = np.median(u[sel], 0); d /= np.linalg.norm(d)
+        sel = (u @ d > 0.96) & (mag > 0.12)
     else:                                                       # تلقائي: أكتر لون ملوّن في المستطيل
         sel = (chroma > 0.15) & (mag > 0.2)
         if sel.sum() < 30:
@@ -561,22 +570,36 @@ def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
     proj = v @ d
     full = float(np.percentile(proj[sel], 95)) if sel.any() else float(proj.max())
     inkv = d * max(full, 0.05)                                  # (1 - لون الحبر)
-    tv = np.array([0.92, 0.92, 0.92], np.float32)               # حبر الكلام الغامق
+    # لون حبر الكلام: من الحبر اللي مش شبه الختم (ممكن يكون قلم أزرق غامق)
+    u_all = v / mag[..., None]
+    other = (mag > 0.25) & (u_all @ d < 0.9)
+    if other.sum() > 200:
+        tv = np.median(v[other], 0).astype(np.float32)
+        tv = tv / (np.linalg.norm(tv) + 1e-6) * 1.4
+    else:
+        tv = np.array([0.92, 0.92, 0.92], np.float32)
     pinv = np.linalg.pinv(np.stack([inkv, tv], 1))
     ab = v @ pinv.T
     a_s = np.clip((np.clip(ab[..., 0], 0, 1) - thr) / (1 - thr), 0, 1)
     a_t = np.clip(ab[..., 1], 0, 1)
+    lines_here = (STATE["hl"] | STATE["vl"])[y:y + h, x:x + w]
+    a_s = np.where(lines_here & (a_s < 0.6), 0, a_s)            # سطور الكراسة مش جزء من الختم
+    a_s = np.where((a_t > 0.35) & (a_s < 0.35), 0, a_s)         # حبر الكلام الغامق مش ختم
     # 1) نشيل الختم بالقسمة (بيسيب الكلام اللي تحته والنسيج)
     den = np.maximum(1 - a_s[..., None] * inkv, 0.12)
     removed = img.copy()
-    removed[y:y + h, x:x + w] = np.clip(p / den + 0.5, 0, 255).astype(np.uint8)
+    # شيل الختم من غير ما البكسل يبقى أفتح من الورقة (ده اللي بيعمل حواف بيضا)
+    removed[y:y + h, x:x + w] = np.clip(np.minimum(p / den, np.maximum(b * 1.01, p)) + 0.5, 0, 255).astype(np.uint8)
     # 2) الحتت اللي فيها ختم بس (من غير كلام تحته): نكمّلها بنسيج الورق عشان ما يفضلش ظل
     only = np.zeros((H, W), bool)
-    only[y:y + h, x:x + w] = (a_s > 0.05) & ~dilate_bin(a_t > 0.1, 3)   # بعيد عن حروف الكلام
+    textp = a_t > 0.25
+    # حروف الكلام = حبر لونه مش شبه الختم (حتى اللي تحت الختم)
+    textink = STATE["mask"][y:y + h, x:x + w] & ((u_all @ d) < 0.9) & (mag > 0.2)
+    only[y:y + h, x:x + w] = dilate_bin(a_s > 0.06, 2) & ~dilate_bin(textink | textp, 2)
     keep_img = STATE["img"]
     STATE["img"] = removed
     try:
-        removed = _erase(only, grow=1, protect=False)
+        removed = _erase(only & ~dilate_bin(np.pad(textink | textp, ((y, H - y - h), (x, W - x - w))), 1), grow=0, protect=False, halo=False)
     finally:
         STATE["img"] = keep_img
     # قصّ طبقة الختم على حدوده

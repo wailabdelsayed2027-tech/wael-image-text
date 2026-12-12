@@ -100,7 +100,7 @@
     <label>طريقة المسح</label>
     <select id="eraseMode">
       <option value="texture">نسيج الورق + تكميل السطور (فوري)</option>
-      <option value="ai">ذكاء اصطناعي MI-GAN (أدق فوق الرسومات — أبطأ)</option>
+      <option value="ai">ذكاء اصطناعي MI-GAN (تجريبي — ممكن يغيّر ملامح الورقة)</option>
     </select>
     <p class="hint">الصورة بتفضل بنفس مقاسها وجودتها، والحفظ PNG من غير ضغط. أي حتة برّه المسح ما بتتلمسش.<br>لو فيه كلام ما اتمسحش: زوّد «أقصى سُمك» أو قلّل «أقل فرق».<br>لو الورقة نفسها بتتمسح: زوّد «أقل فرق».</p>
   </aside>
@@ -122,6 +122,19 @@
         <figure><figcaption>طبقة الكلام (شفافة) <button class="btn" data-dl="cvInk" data-name="ink_layer.png">تحميل</button></figcaption><canvas id="cvInk" class="checker"></canvas></figure>
         <figure><figcaption>طبقة الورقة (من غير كلام) <button class="btn" data-dl="cvClean" data-name="clean_paper.png">تحميل</button></figcaption><canvas id="cvClean"></canvas></figure>
       </div>
+      <div class="card" id="p1layers" style="display:none;margin-top:12px">
+        <b>افصل الصورة لطبقات (زي الفوتوشوب)</b>
+        <p class="hint">طبقة ١: الورقة · طبقة ٢: الكلام · طبقة ٣: الختم. التعديل على الكلام أو الختم ما بيلمسش الورقة.</p>
+        <div class="row">
+          <label>لون الختم</label>
+          <select id="stampColor" style="width:auto">
+            <option value="#2050d0">أزرق</option><option value="#7040b0">بنفسجي</option><option value="#c03030">أحمر</option><option value="#208040">أخضر</option><option value="">مفيش ختم</option>
+          </select>
+          <button class="btn primary" id="btnLayers">افصل الطبقات</button>
+          <span class="hint" id="layersMsg"></span>
+        </div>
+        <p class="hint">لو القلم اللي كاتب بيه نفس لون الختم (أزرق مثلًا): ارسم مستطيل حوالين الختم في تاب ⑤ الأول، والفصل هيبقى جوه المستطيل بس.</p>
+      </div>
       <div class="card" id="p1tools" style="display:none;margin-top:12px">
         <div class="row">
           <button class="btn" id="btnOverlay">اعرض اللي البرنامج شايفه كلام (أحمر) وحدود (أزرق)</button>
@@ -134,7 +147,19 @@
     </section>
 
     <section class="pane" id="p2">
-      <div class="card">
+      <div class="card" id="layersPanel">
+        <b>الطبقات</b> <span class="hint">— الأدوات بتشتغل على الطبقة المختارة بس</span>
+        <div class="row lyr"><label><input type="radio" name="active" value="stamp" disabled id="actStamp"> ✏️</label>
+          <label><input type="checkbox" id="vis3" checked> 👁</label><b>طبقة ٣: الختم</b>
+          <label>قوة اللون</label><input type="range" id="stStrength" min="50" max="250" value="100" style="width:130px"><span class="val" id="v_stStrength" style="float:none">100%</span>
+          <label>اللون</label><input type="color" id="stColor" value="#2050d0" style="width:44px;padding:0">
+          <span class="hint" id="stampState">(مفيش ختم مفصول)</span></div>
+        <div class="row lyr"><label><input type="radio" name="active" value="text" checked> ✏️</label>
+          <label><input type="checkbox" id="vis2" checked> 👁</label><b>طبقة ٢: الكلام</b><span class="hint">استيكة / رجّع الأصل / إضافة نص</span></div>
+        <div class="row lyr"><label style="opacity:.4"><input type="radio" disabled> 🔒</label>
+          <label><input type="checkbox" id="vis1" checked> 👁</label><b>طبقة ١: الورقة</b><span class="hint">مقفولة — ما بتتعدلش، عشان ما تتضررش</span></div>
+      </div>
+      <div class="card" style="margin-top:12px">
         <div class="row">
           <label>تحديد السطور</label>
           <select id="detector" style="width:auto"><option value="paddle">PaddleOCR (أدق)</option><option value="tess">Tesseract</option></select>
@@ -441,7 +466,7 @@ def _borrow(target, valid, resid, fill, offsets):
     return todo
 
 
-def _erase(erase, grow=None, protect=True):
+def _erase(erase, grow=None, protect=True, halo=True):
     """نفس المسح، بس على الحتة اللي فيها مسح وحواليها (أسرع بكتير)، ومع التقاط الأطراف الباهتة."""
     if not erase.any():
         return STATE["img"].copy()
@@ -449,8 +474,8 @@ def _erase(erase, grow=None, protect=True):
     if grow is None:
         grow = max(2, s // 6)
     # أطراف الحروف الباهتة (ضغط JPEG / غباشة): بكسل باهت لازق في الحبر = جزء منه
-    halo = STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"])
-    erase = erase | halo
+    if halo:
+        erase = erase | (STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"]))
     H, W = erase.shape
     ys, xs = np.where(erase)
     P = 31 * s + 16
@@ -776,7 +801,7 @@ def erase_mask_bytes(boxes_json, protect=True, brush=None):
     return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
 
 
-def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
+def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06, target=""):
     """
     يفصل الختم (لون مختلف عن الكلام) جوه المستطيل بطريقة فصل الألوان:
     كل بكسل = ورقة × (حبر الختم) × (حبر الكلام). بنحسب نسبة كل حبر،
@@ -796,6 +821,15 @@ def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
         d = vp[np.argmax(np.linalg.norm(vp, axis=-1))]
         d = d / (np.linalg.norm(d) + 1e-6)
         sel = ((v / mag[..., None]) @ d > 0.97) & (mag > 0.1)
+    elif target:                                                # لون الختم المختار (أزرق مثلًا)
+        t = np.array([int(target.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
+        d = 1 - t / 255.0; d /= np.linalg.norm(d) + 1e-6
+        u = v / mag[..., None]
+        sel = (u @ d > 0.93) & (mag > 0.12) & (chroma > 0.10)
+        if sel.sum() < 60:
+            return json.dumps({"ok": False, "msg": "مش لاقي ختم باللون ده في الصورة"})
+        d = np.median(u[sel], 0); d /= np.linalg.norm(d)
+        sel = (u @ d > 0.96) & (mag > 0.12)
     else:                                                       # تلقائي: أكتر لون ملوّن في المستطيل
         sel = (chroma > 0.15) & (mag > 0.2)
         if sel.sum() < 30:
@@ -804,22 +838,36 @@ def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
     proj = v @ d
     full = float(np.percentile(proj[sel], 95)) if sel.any() else float(proj.max())
     inkv = d * max(full, 0.05)                                  # (1 - لون الحبر)
-    tv = np.array([0.92, 0.92, 0.92], np.float32)               # حبر الكلام الغامق
+    # لون حبر الكلام: من الحبر اللي مش شبه الختم (ممكن يكون قلم أزرق غامق)
+    u_all = v / mag[..., None]
+    other = (mag > 0.25) & (u_all @ d < 0.9)
+    if other.sum() > 200:
+        tv = np.median(v[other], 0).astype(np.float32)
+        tv = tv / (np.linalg.norm(tv) + 1e-6) * 1.4
+    else:
+        tv = np.array([0.92, 0.92, 0.92], np.float32)
     pinv = np.linalg.pinv(np.stack([inkv, tv], 1))
     ab = v @ pinv.T
     a_s = np.clip((np.clip(ab[..., 0], 0, 1) - thr) / (1 - thr), 0, 1)
     a_t = np.clip(ab[..., 1], 0, 1)
+    lines_here = (STATE["hl"] | STATE["vl"])[y:y + h, x:x + w]
+    a_s = np.where(lines_here & (a_s < 0.6), 0, a_s)            # سطور الكراسة مش جزء من الختم
+    a_s = np.where((a_t > 0.35) & (a_s < 0.35), 0, a_s)         # حبر الكلام الغامق مش ختم
     # 1) نشيل الختم بالقسمة (بيسيب الكلام اللي تحته والنسيج)
     den = np.maximum(1 - a_s[..., None] * inkv, 0.12)
     removed = img.copy()
-    removed[y:y + h, x:x + w] = np.clip(p / den + 0.5, 0, 255).astype(np.uint8)
+    # شيل الختم من غير ما البكسل يبقى أفتح من الورقة (ده اللي بيعمل حواف بيضا)
+    removed[y:y + h, x:x + w] = np.clip(np.minimum(p / den, np.maximum(b * 1.01, p)) + 0.5, 0, 255).astype(np.uint8)
     # 2) الحتت اللي فيها ختم بس (من غير كلام تحته): نكمّلها بنسيج الورق عشان ما يفضلش ظل
     only = np.zeros((H, W), bool)
-    only[y:y + h, x:x + w] = (a_s > 0.05) & ~dilate_bin(a_t > 0.1, 3)   # بعيد عن حروف الكلام
+    textp = a_t > 0.25
+    # حروف الكلام = حبر لونه مش شبه الختم (حتى اللي تحت الختم)
+    textink = STATE["mask"][y:y + h, x:x + w] & ((u_all @ d) < 0.9) & (mag > 0.2)
+    only[y:y + h, x:x + w] = dilate_bin(a_s > 0.06, 2) & ~dilate_bin(textink | textp, 2)
     keep_img = STATE["img"]
     STATE["img"] = removed
     try:
-        removed = _erase(only, grow=1, protect=False)
+        removed = _erase(only & ~dilate_bin(np.pad(textink | textp, ((y, H - y - h), (x, W - x - w))), 1), grow=0, protect=False, halo=False)
     finally:
         STATE["img"] = keep_img
     # قصّ طبقة الختم على حدوده
@@ -980,7 +1028,7 @@ async function loadImageFile(file){
   cv.getContext("2d").drawImage(im, 0, 0, W, H);
   Object.assign(S, { img: cv, W, H, items: [], manual: [], sel: null, analyzed: false, stamp: null, stampRect: null, imgVersion: (S.imgVersion || 0) + 1 });
   drawStampSrc();
-  $("p1empty").style.display = "none"; $("p1grid").style.display = ""; $("p1tools").style.display = "";
+  $("p1empty").style.display = "none"; $("p1grid").style.display = ""; $("p1tools").style.display = ""; $("p1layers").style.display = "";
   S.brush = new Uint8Array(W * H); S.restore = new Uint8Array(W * H); S.brushAny = false; S.restoreAny = false; S.undo = []; S.redo = []; S.brushVer = 0;
   renderTable();
   if (S.py) await analyze();
@@ -1126,8 +1174,8 @@ async function composeNow(){
   const ctx = out.getContext("2d"); ctx.drawImage(base, 0, 0);
   if ((S.view || "result") === "result"){
     const rer = S.mode === "rerender";
-    for (const it of S.items.filter(it => it.show && (rer || changed(it)))) drawItem(ctx, it, $("fitw").checked);
-    drawStamp(ctx);
+    if ($("vis2").checked) for (const it of S.items.filter(it => it.show && (rer || changed(it)))) drawItem(ctx, it, $("fitw").checked);
+    if ($("vis3").checked) drawStamp(ctx);
   }
   drawBoxes(); updateButtons();
 }
@@ -1211,6 +1259,13 @@ function buildBase(view){
   const W = S.W, H = S.H, K = keepMask(), mod = S.mod, R = S.restore;
   const pd = S.paper.getContext("2d").getImageData(0, 0, W, H), sd = S.img.getContext("2d").getImageData(0, 0, W, H);
   const p = pd.data, s0 = sd.data;
+  const v1 = $("vis1").checked, v2 = $("vis2").checked;
+  if (view === "result" && (!v1 || !v2)){
+    for (let i = 0, n = W * H; i < n; i++){ const j = i * 4, txt = v2 && ((mod[i] && K[i]) || (S.restoreAny && R[i]));
+      if (txt){ p[j] = s0[j]; p[j + 1] = s0[j + 1]; p[j + 2] = s0[j + 2]; p[j + 3] = 255; }
+      else if (!v1) p[j + 3] = 0; }
+    const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d").putImageData(pd, 0, 0); return c;
+  }
   if (view === "paper"){ /* طبقة الورقة بس */ }
   else if (view === "ink"){                                // طبقة الكلام بس (شفاف)
     for (let i = 0, n = W * H; i < n; i++){ const j = i * 4;
@@ -1249,6 +1304,8 @@ document.querySelectorAll("#mode button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mode button").forEach(x => x.classList.remove("on")); b.classList.add("on"); S.mode = b.dataset.m; compose(); });
 $("fitw").onchange = compose;
 $("eraseMode").onchange = compose;
+["vis1","vis2","vis3"].forEach(id => $(id).onchange = compose);
+document.querySelectorAll('input[name="active"]').forEach(r => r.onchange = () => { S.active = r.value; });
 document.querySelectorAll("#view button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#view button").forEach(x => x.classList.remove("on")); b.classList.add("on"); S.view = b.dataset.v; compose(); });
 (function(){
@@ -1275,6 +1332,7 @@ document.querySelectorAll("#view button").forEach(b => b.onclick = () => {
     if (S.dragStamp){ const p = pt(e), d = S.dragStamp; S.stamp.x = Math.round(d.x0 + p.x - d.sx); S.stamp.y = Math.round(d.y0 + p.y - d.sy); syncStampInputs(); compose(); return; }
     if (start) drawBoxes({ ...rect(start, pt(e)), color: S.tool === "erase" ? "#e67e22" : "#1f6fd1" }); });
   cv.addEventListener("pointerup", async e => {
+    if (S.painting && S.active === "stamp" && S.stamp){ S.painting = false; S.lastPaint = null; processStamp(); compose(); return; }
     if (S.painting){ S.painting = false; S.lastPaint = null; S.brushVer++;
       if (S.stroke2){ S.stroke2 = false; S.brush2Any = true; S.brush2Ver = (S.brush2Ver || 0) + 1; }
       compose(); return; }
@@ -1383,6 +1441,7 @@ function updateButtons(){
 // ================================================================ الفرش (استيكة / رجّع الأصل) والرجوع
 $("brushR").oninput = () => { $("v_brushR").textContent = $("brushR").value; };
 function paintAt(p){
+  if (S.active === "stamp" && S.stamp){ paintStamp(p); return; }
   const R = +$("brushR").value, W = S.W, H = S.H;
   const val = S.tool === "smart" ? 3 : ($("eraseAll").checked ? 2 : 1);
   if (val === 2 && S.tool !== "restore") S.stroke2 = true;
@@ -1408,13 +1467,15 @@ function paintAt(p){
 }
 function snapshot(){
   return { brush: S.brush.slice(), restore: S.restore.slice(), brushAny: S.brushAny, restoreAny: S.restoreAny,
-           manual: JSON.stringify(S.manual), items: JSON.stringify(S.items) };
+           manual: JSON.stringify(S.manual), items: JSON.stringify(S.items),
+           stamp: S.stamp ? S.stamp.canvas.getContext("2d").getImageData(0, 0, S.stamp.w, S.stamp.h) : null };
 }
 function applySnap(s){
   const had2 = S.brush2Any; S.brush2Any = s.brush.includes(2);
   if (had2 || S.brush2Any) S.brush2Ver = (S.brush2Ver || 0) + 1;
   S.brush = s.brush; S.restore = s.restore; S.brushAny = s.brushAny; S.restoreAny = s.restoreAny;
   S.manual = JSON.parse(s.manual); S.items = JSON.parse(s.items); S.sel = null; S.brushVer++;
+  if (s.stamp && S.stamp && s.stamp.width === S.stamp.w){ S.stamp.canvas.getContext("2d").putImageData(s.stamp, 0, 0); processStamp(); }
   renderTable(); compose();
 }
 function pushUndo(){ if (!S.brush) return; S.undo.push(snapshot()); if (S.undo.length > 25) S.undo.shift(); S.redo = []; }
@@ -1438,6 +1499,86 @@ $("btnOverlay").onclick = () => {
 };
 $("btnCleanAI").onclick = async () => { if (!S.analyzed) return; $("eraseMode").value = "ai"; await ensurePaper(); compose(); };
 $("btnGoEdit").onclick = () => { document.querySelector('.tab[data-p="p2"]').click(); };
+
+// ================================================================ طبقة الختم
+function hexRgb(h){ h = (h || "#000000").replace("#", ""); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
+function makeStampLayer(sc, x, y, scale, ink){
+  const orig = document.createElement("canvas"); orig.width = sc.width; orig.height = sc.height; orig.getContext("2d").drawImage(sc, 0, 0);
+  S.stamp = { canvas: sc, orig, view: null, x, y, w: sc.width, h: sc.height, scale, rot: 0, op: 1, show: true };
+  if (ink) $("stColor").value = ink;
+  else { const d = sc.getContext("2d").getImageData(0, 0, sc.width, sc.height).data; let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128){ r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    if (n) $("stColor").value = "#" + [r, g, b].map(v => Math.round(v / n).toString(16).padStart(2, "0")).join(""); }
+  S.stampInk0 = $("stColor").value;
+  $("actStamp").disabled = false; $("stampState").textContent = "✅ مفصول";
+  syncStampInputs(); processStamp();
+}
+function processStamp(){
+  // قوة اللون: بتغمّق وتملا الختم · اللون: بيغيّر لون الحبر (افتراضيًا نفس لون ختمك)
+  const s = S.stamp; if (!s) return;
+  const g = +$("stStrength").value / 100, col = hexRgb($("stColor").value), base = hexRgb(S.stampInk0);
+  const src = s.canvas.getContext("2d").getImageData(0, 0, s.w, s.h), d = src.data;
+  const out = new ImageData(s.w, s.h), o = out.data, dark = Math.pow(g, 0.6);
+  const recolor = $("stColor").value.toLowerCase() !== (S.stampInk0 || "").toLowerCase();
+  for (let i = 0; i < d.length; i += 4){
+    const a = d[i + 3] / 255; if (!a) continue;
+    for (let c = 0; c < 3; c++){
+      const k = recolor ? col[c] : d[i + c];                 // لون الحبر
+      o[i + c] = Math.max(0, Math.min(255, 255 - (255 - k) * dark));
+    }
+    o[i + 3] = Math.round(255 * (1 - Math.pow(1 - a, g)));
+  }
+  const v = s.view || document.createElement("canvas"); v.width = s.w; v.height = s.h; v.getContext("2d").putImageData(out, 0, 0); s.view = v;
+}
+$("stStrength").oninput = () => { $("v_stStrength").textContent = $("stStrength").value + "%"; processStamp(); compose(); };
+$("stColor").oninput = () => { processStamp(); compose(); };
+function paintStamp(p){
+  // استيكة/رجّع الأصل على طبقة الختم بس
+  const s = S.stamp, R = +$("brushR").value;
+  const pts = [p];
+  if (S.lastPaint){ const dx = p.x - S.lastPaint.x, dy = p.y - S.lastPaint.y, st = Math.ceil(Math.hypot(dx, dy) / Math.max(1, R / 3));
+    for (let k = 1; k < st; k++) pts.push({ x: S.lastPaint.x + dx * k / st, y: S.lastPaint.y + dy * k / st }); }
+  S.lastPaint = p;
+  const w = s.w * s.scale, h = s.h * s.scale, cx = s.x + w / 2, cy = s.y + h / 2, a = -s.rot * Math.PI / 180;
+  const ctx = s.canvas.getContext("2d");
+  for (const q of pts){
+    const dx = q.x - cx, dy = q.y - cy;
+    const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / s.scale + s.w / 2, ly = (dx * Math.sin(a) + dy * Math.cos(a)) / s.scale + s.h / 2;
+    const r = R / s.scale;
+    ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, r, 0, 7);
+    if (S.tool === "restore"){ ctx.clip(); ctx.clearRect(lx - r, ly - r, 2 * r, 2 * r); ctx.drawImage(s.orig, 0, 0); }
+    else { ctx.globalCompositeOperation = "destination-out"; ctx.fill(); }
+    ctx.restore();
+  }
+  const vc = $("cvBoxes").getContext("2d"); vc.fillStyle = S.tool === "restore" ? "rgba(31,138,76,.35)" : "rgba(60,90,200,.35)";
+  for (const q of pts){ vc.beginPath(); vc.arc(q.x, q.y, R, 0, 7); vc.fill(); }
+}
+
+// ---------------- زرار «افصل الطبقات»
+$("btnLayers").onclick = async () => {
+  if (!S.analyzed) return;
+  const color = $("stampColor").value;
+  busy(true, "بفصل الطبقات…"); await tick();
+  try{
+    if (color){
+      const r = S.stampRect || { x: 0, y: 0, w: S.W, h: S.H };
+      const res = JSON.parse(py("stamp_extract", r.x, r.y, r.w, r.h, -1, -1, 0.06, color));
+      if (!res.ok){ $("layersMsg").textContent = "⚠️ " + res.msg + " — اتعمل طبقتين بس (ورقة + كلام)"; }
+      else {
+        const sc = document.createElement("canvas"); sc.width = res.w; sc.height = res.h;
+        sc.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(py("stamp_layer_rgba")), res.w, res.h), 0, 0);
+        const un = rgbaToCanvas(py("unstamped_rgba"), document.createElement("canvas"));
+        const vis = $("cvStamp"); vis.width = res.w; vis.height = res.h; vis.getContext("2d").drawImage(sc, 0, 0);
+        await setWorkingImage(un, 1);
+        makeStampLayer(sc, res.x, res.y, 1, res.ink);
+        $("layersMsg").textContent = "✅ اتفصلت ٣ طبقات: الورقة، والكلام، والختم";
+      }
+    } else $("layersMsg").textContent = "✅ طبقتين: الورقة والكلام";
+    await ensurePaper(); compose();
+    document.querySelector('.tab[data-p="p2"]').click();
+  }catch(e){ console.error(e); $("layersMsg").textContent = "❌ " + e.message; }
+  busy(false);
+};
 
 // ================================================================ موديلات الذكاء الاصطناعي
 const MODEL_HOSTS = ["models/", "https://wailabdelsayed2027-tech.github.io/wael-image-text/models/"];
@@ -1646,7 +1787,7 @@ $("btnStampLift").onclick = async () => {
     sc.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(py("stamp_layer_rgba")), res.w, res.h), 0, 0);
     const vis = $("cvStamp"); vis.width = res.w; vis.height = res.h; vis.getContext("2d").drawImage(sc, 0, 0);
     rgbaToCanvas(py("unstamped_rgba"), $("cvUnstamped"));
-    S.stamp = { canvas: sc, x: res.x, y: res.y, w: res.w, h: res.h, scale: 1, rot: 0, op: 1, show: true };
+    makeStampLayer(sc, res.x, res.y, 1, res.ink);
     syncStampInputs();
     $("btnStampUse").disabled = false;
     $("stampMsg").textContent = `✅ اتفصل الختم (لونه ${res.ink}). دوس «اشتغل على الورقة من غير الختم» وبعدين عدّل الكلام في تاب ②.`;
@@ -1670,7 +1811,7 @@ $("fStamp").onchange = async e => {
   const sc = document.createElement("canvas"); sc.width = im.naturalWidth; sc.height = im.naturalHeight; sc.getContext("2d").drawImage(im, 0, 0);
   const vis = $("cvStamp"); vis.width = sc.width; vis.height = sc.height; vis.getContext("2d").drawImage(sc, 0, 0);
   const sz = Math.min(S.W, S.H) * 0.25, k = sz / Math.max(sc.width, sc.height);
-  S.stamp = { canvas: sc, x: Math.round(S.W * 0.55), y: Math.round(S.H * 0.6), w: sc.width, h: sc.height, scale: k, rot: 0, op: 1, show: true };
+  makeStampLayer(sc, Math.round(S.W * 0.55), Math.round(S.H * 0.6), k, null);
   syncStampInputs(); compose(); $("stampMsg").textContent = "✅ اتحمّل الختم — حرّكه بأداة «تحريك الختم» في تاب ②";
 };
 function drawStamp(ctx){
@@ -1680,7 +1821,7 @@ function drawStamp(ctx){
   ctx.globalAlpha = s.op;
   const w = s.w * s.scale, h = s.h * s.scale;
   ctx.translate(s.x + w / 2, s.y + h / 2); ctx.rotate(s.rot * Math.PI / 180);
-  ctx.drawImage(s.canvas, -w / 2, -h / 2, w, h);
+  ctx.drawImage(s.view || s.canvas, -w / 2, -h / 2, w, h);
   ctx.restore();
 }
 
