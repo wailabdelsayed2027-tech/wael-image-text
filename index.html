@@ -71,6 +71,16 @@
   .seg button.on{background:var(--gold);color:#fff}
   .empty{padding:40px;text-align:center;color:var(--muted)}
   .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:6px 3px;vertical-align:middle}
+  .editor{display:grid;grid-template-columns:58px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;margin-top:12px}
+  @media(max-width:640px){.editor{grid-template-columns:50px minmax(0,1fr) minmax(0,1fr);gap:8px}}
+  .toolbar{position:sticky;top:8px;background:var(--ink);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:4px;align-items:center}
+  .tb{width:44px;height:44px;border:0;border-radius:9px;background:transparent;color:#d9dde3;display:grid;place-items:center;cursor:pointer;padding:0;position:relative}
+  .tb:hover{background:#ffffff1a;color:#fff}
+  .tb.on{background:var(--gold);color:#1d232b}
+  .tb svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tb small{position:absolute;bottom:1px;font-size:9px;font-weight:700}
+  .tbsep{width:32px;height:1px;background:#ffffff33;margin:3px 0}
+  .tbsize{color:#fff;font-size:12px;font-weight:700;text-align:center;line-height:1.2}
   #dlg{position:fixed;inset:0;background:#0007;display:none;place-items:center;z-index:20;padding:16px}
   #dlg.on{display:grid}
   #dlg .box{background:#fff;border-radius:12px;padding:16px;width:min(520px,100%);box-shadow:0 10px 40px #0004}
@@ -184,8 +194,8 @@
           <span class="hint" id="ocrMsg"></span>
         </div>
         <div class="row">
-          <span class="hint">الأدوات (على صورة النتيجة):</span>
-          <div class="seg" id="tool" style="flex-wrap:wrap"><button data-t="smart" class="on">🧽 استيكة ذكية</button><button data-t="eraser">استيكة</button><button data-t="restore">↩️ رجّع الأصل</button><button data-t="add">➕ إضافة نص</button><button data-t="erase">▭ مسح مستطيل</button><button data-t="select">تحديد سطر</button><button data-t="stamp">🔵 تحريك الختم</button></div>
+          <span class="hint">الأدوات في الشريط اللي جنب الصورة ⬅</span>
+          <div class="seg" id="tool" style="display:none"><button data-t="smart" class="on">🧽 استيكة ذكية</button><button data-t="eraser">استيكة</button><button data-t="restore">↩️ رجّع الأصل</button><button data-t="add">➕ إضافة نص</button><button data-t="erase">▭ مسح مستطيل</button><button data-t="select">تحديد سطر</button><button data-t="stamp">🔵 تحريك الختم</button></div>
           <span class="hint">طريقة الرسم:</span>
           <div class="seg" id="mode"><button data-m="preserve" class="on">حافظ على الأصل (خط إيد)</button><button data-m="rerender">اكتب الكل من جديد (مطبوع)</button></div>
           <label><input type="checkbox" id="fitw" checked> صغّر الكلام لو أعرض من المربع</label>
@@ -198,7 +208,8 @@
         </div>
         <p class="hint" style="margin:4px 0 0">🧽 الاستيكة الذكية: عدّي على الكلمة مرة واحدة تتمسح كلها والورقة تفضل زي ما هي. · استيكة: بتمسح الحبر تحت الفرشة بس. · ↩️ رجّع الأصل: عدّي على أي حتة ترجع زي الصورة الأصلية بالظبط. · القراءة (اقرا النص) اختيارية — للتعديل في كلام موجود.</p>
       </div>
-      <div class="grid2" style="margin-top:12px">
+      <div class="editor">
+        <div class="toolbar" id="toolbar"><button class="tb on" data-t="smart" title="استيكة ذكية — بتمسح الكلمة كلها"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M18 2v3M16.5 3.5h3"/></svg></button><button class="tb" data-t="eraser" title="استيكة — بتمسح الحبر تحت الفرشة"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M3 21h18"/></svg></button><button class="tb" data-t="restore" title="رجّع الأصل"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button class="tb" data-t="add" title="إضافة نص"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button><button class="tb" data-t="erase" title="مسح مستطيل"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M9 10l6 4M15 10l-6 4"/></svg></button><button class="tb" data-t="select" title="تحديد سطر"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg></button><button class="tb" data-t="stamp" title="تحريك الختم"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3"/></svg></button><div class="tbsep"></div><button class="tb" id="tbUndo" title="رجوع (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/></svg></button><button class="tb" id="tbRedo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbBig" title="فرشة أكبر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 9v6M9 12h6"/></svg></button><div class="tbsize" id="tbSize">22</div><button class="tb" id="tbSmall" title="فرشة أصغر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M10 12h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbDiff" title="فلتر الفرق"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg></button><button class="tb" id="tbReveal" title="كشف الأثر"><svg viewBox="0 0 24 24"><path d="M12 3v3M5 6l2 2M19 6l-2 2"/><path d="M8 14a4 4 0 118 0c0 2-1.5 3-2 5h-4c-.5-2-2-3-2-5z"/></svg></button></div>
         <figure><figcaption><b>✏️ اشتغل هنا</b><span class="seg" id="view"><button data-v="result" class="on">النتيجة</button><button data-v="ink">طبقة الكلام</button><button data-v="paper">طبقة الورقة</button><button data-v="diff" title="كل بكسل اتغير عن الأصل">🔍 فلتر الفرق</button><button data-v="reveal" title="بيكبّر أي أثر خفيف للمسح">🔦 كشف الأثر</button></span><button class="btn primary" data-dl="cvOut" data-name="result.png">تحميل</button></figcaption><div id="verify" class="hint" style="margin:0 0 6px;padding:6px 8px;border-radius:8px;background:#f3f6f1"></div><canvas id="cvOut" class="checker" style="cursor:crosshair;touch-action:none"></canvas></figure>
         <figure><figcaption><span>الأصل (للمقارنة) <span class="legend"><span style="background:var(--green)"></span>سطر مقروء<span style="background:var(--red)"></span>اتشال<span style="background:var(--blue)"></span>جديد</span></span></figcaption><canvas id="cvBoxes" style="cursor:crosshair;touch-action:none"></canvas></figure>
       </div>
@@ -433,11 +444,109 @@ def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
     Lh, Lv = max(80, W // 25), max(80, H // 25)
     hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
     STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
+    _detect_dotted(mask | weak, int(stroke))
     return int(mask.sum())
 
 
+def _close_h(m, g):
+    """قفل أفقي: يوصّل النقط اللي بينها مسافة أقل من g."""
+    if g <= 0:
+        return m
+    d = m.copy()
+    for k in range(1, g + 1):
+        d[:, k:] |= m[:, :-k]
+    e = d.copy()
+    for k in range(1, g + 1):
+        e[:, :-k] &= d[:, k:]
+    return e
+
+
+def _detect_dotted(ink, s):
+    """
+    يلاقي السطور المنقّطة (..........) ويحسب المسافة بين النقط (الإيقاع)،
+    عشان لما الكلام اللي فوقها يتمسح، النقط تتكمّل بنفس الإيقاع ومكانها بالظبط.
+    """
+    H, W = ink.shape
+    s = max(4, s)
+    L = max(120, W // 8)
+    cand = runs_mask(_close_h(ink, min(3 * s, 40)), L, 1)
+    thick = runs_mask(cand, max(5, int(0.7 * s)), 0)          # الكلام بيبقى سميك، النقط رفيعة
+    thin = cand & ~thick & ~STATE["hl"]
+    rows = thin.sum(1) >= 0.5 * L
+    dper = np.zeros((H, W), np.int16)
+    dl = np.zeros((H, W), bool)
+    bands = []
+    y = 0
+    while y < H:
+        if not rows[y]:
+            y += 1
+            continue
+        y0 = y
+        while y < H and rows[y]:
+            y += 1
+        y1 = y
+        if y1 - y0 > max(10, s):                                  # أعرض من سطر نقط
+            continue
+        Y0, Y1 = max(0, y0 - 2), min(H, y1 + 2)
+        cols = np.where(thin[y0:y1].any(0))[0]
+        if len(cols) < L * 0.5:
+            continue
+        X0, X1 = int(cols.min()), int(cols.max()) + 1
+        txt = dilate_bin(thick[Y0:Y1, X0:X1], 2).any(0)          # أعمدة فيها كلام راكب على النقط
+        prof = ink[Y0:Y1, X0:X1].any(0).astype(np.float32)
+        best, P = 0.0, 0
+        for lag in range(5, min(4 * s, 80)):
+            a, b = prof[:-lag], prof[lag:]
+            ok = ~(txt[:-lag] | txt[lag:])
+            if ok.sum() < 50:
+                continue
+            sc = float((a * b)[ok].mean() / max(1e-6, a[ok].mean()))
+            if sc > best + 0.02:
+                best, P = sc, lag
+        def score(lag):
+            a_, b_ = prof[:-lag], prof[lag:]; ok_ = ~(txt[:-lag] | txt[lag:])
+            return float((a_ * b_)[ok_].mean() / max(1e-6, a_[ok_].mean())) if ok_.sum() > 30 else 0.0
+        if P:                                                     # الإيقاع الأساسي (مش مضاعفه)
+            for dv in (6, 5, 4, 3, 2):
+                if P % dv == 0 and P // dv >= 5 and score(P // dv) >= best - 0.12:
+                    P = P // dv; best = score(P); break
+        nt = prof[~txt]
+        runs = int(((nt[1:] > 0) & (nt[:-1] == 0)).sum()) if nt.size > 1 else 0
+        if P and (runs < 0.5 * nt.size / P or runs < 12):
+            continue                                              # النقط لازم تبقى كتير ومتكررة
+        # النقط منتظمة: أطوال النقط والمسافات بينها متقاربة (الكلام مش كده)
+        ntc = (nt > 0).astype(np.int8)
+        e0 = np.flatnonzero(np.diff(np.r_[0, ntc, 0]))
+        for st_, en_ in zip(e0[0::2], e0[1::2]):                  # شيل النقط الصغيرة أوي (وسخ)
+            if en_ - st_ <= 2:
+                ntc[st_:en_] = 0
+        edges = np.flatnonzero(np.diff(np.r_[0, ntc, 0]))
+        on = edges[1::2] - edges[0::2]
+        off = edges[2::2] - edges[1:-1:2] if len(edges) > 2 else np.array([1])
+        off = off[off < 3 * P] if P else off
+        def regular(v):
+            if len(v) < 6:
+                return 0.0
+            md = float(np.median(v))
+            return float((np.abs(v - md) <= max(1.5, 0.4 * md)).mean())
+        if regular(on) < 0.65 or regular(off) < 0.65:
+            continue
+        duty = float(prof[~txt].mean()) if (~txt).sum() else 1.0
+        if P >= 4:                                                # النقط: عند نص المسافة المفروض مفيش تطابق
+            h2 = P // 2; a2, b2 = prof[:-h2], prof[h2:]; ok2 = ~(txt[:-h2] | txt[h2:])
+            half = float((a2 * b2)[ok2].mean() / max(1e-6, a2[ok2].mean())) if ok2.sum() else 1.0
+            if best - half < 0.3:
+                continue
+        if P == 0 or best < 0.6 or (~txt).sum() < 0.4 * len(txt) or not (0.08 < duty < 0.75):
+            continue                                              # مش سطر نقط (غالبًا جزء من الكلام)
+        dper[Y0:Y1, X0:X1] = P
+        dl[Y0:Y1, X0:X1] = ink[Y0:Y1, X0:X1] & ~dilate_bin(thick[Y0:Y1, X0:X1], 1)
+        bands.append((Y0, Y1, X0, X1, P))
+    STATE.update(dper=dper, dl=dl, dbands=bands)
+
+
 def lines_mask(frac=25):
-    return STATE["hl"] | STATE["vl"]
+    return STATE["hl"] | STATE["vl"] | STATE.get("dl", False)
 
 
 def _rgba(rgb, alpha=None):
@@ -458,6 +567,8 @@ def _shift(a, dy, dx, fill=0):
     """إزاحة مصفوفة بمقدار (dy, dx) بكسل."""
     out = np.full_like(a, fill)
     H, W = a.shape[:2]
+    if abs(dy) >= H or abs(dx) >= W:
+        return out
     ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
     xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
     out[yd, xd] = a[ys, xs]
@@ -494,7 +605,7 @@ def _erase(erase, grow=None, protect=True, halo=True):
     x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
     if (y1 - y0) * (x1 - x0) > 0.8 * H * W:
         return _erase_full(erase, grow, protect)
-    keys = ("img", "bg", "mask", "hl", "vl", "weak")
+    keys = ("img", "bg", "mask", "hl", "vl", "weak", "dper", "dl")
     full = {k: STATE[k] for k in keys}
     try:
         for k in keys:
@@ -538,11 +649,22 @@ def _erase_full(erase, grow=None, protect=True):
         tgt = rest & vl
         left = _borrow(tgt, vl & ~erase, resid, fill, [o for d in steps for o in ((d, 0), (-d, 0))])
         rest &= ~(tgt & ~left)
+        # 3) السطور المنقّطة: كمّل النقط بنفس الإيقاع (مضاعفات المسافة بين النقط) فتيجي في مكانها بالظبط
+        dper = STATE.get("dper")
+        if dper is not None and dper.any():
+            for P in np.unique(dper[rest]):
+                if P <= 0:
+                    continue
+                band = dper == P
+                tgt = rest & band
+                left = _borrow(tgt, band & ~erase, resid, fill, [o for k in range(1, 80) for o in ((0, int(k * P)), (0, -int(k * P)))])
+                rest &= ~(tgt & ~left)
     # 3) باقي المكان: حُبيبات ورق من مكان نضيف (مش حبر ومش سطر)
-    bad = erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1)   # بعيد عن الحروف (ألوان الضغط حواليها)
+    bad = erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1) | dilate_bin(STATE.get("dper", np.zeros(1)) > 0, 1) if STATE.get("dper") is not None else erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1)   # بعيد عن الحروف (ألوان الضغط حواليها)
     offs = []
     for d in steps[:8]:
         offs += [(-d, 0), (d, 0), (0, d), (0, -d), (-d, d), (d, -d)]
+    tex = rest.copy()                      # البكسلات اللي اتكمّلت بنسيج الورق (مش من السطور)
     left = _borrow(rest, ~bad, resid, fill, offs)
     if left.any():
         fill[left] = np.random.default_rng(0).normal(0, 2.0, (int(left.sum()), 3)).astype(np.int16)
@@ -551,13 +673,13 @@ def _erase_full(erase, grow=None, protect=True):
     ring = dilate_bin(erase, max(3, s // 3)) & ~erase & ~dilate_bin(mask, 1)
     R = max(6, s)
     rw = box_mean(ring.astype(np.float32), R)
-    ew = box_mean(erase.astype(np.float32), R)
+    ew = box_mean(tex.astype(np.float32), R)
     ok = (rw > 0.02) & (ew > 0.02)
     for c in range(3):
         mr = box_mean(img[..., c].astype(np.float32) * ring, R) / np.maximum(rw, 1e-6)
-        mf = box_mean(patched[..., c] * erase, R) / np.maximum(ew, 1e-6)
+        mf = box_mean(patched[..., c] * tex, R) / np.maximum(ew, 1e-6)
         corr = np.where(ok, mr - mf, 0)
-        patched[..., c] = np.where(erase, patched[..., c] + corr, patched[..., c])
+        patched[..., c] = np.where(tex, patched[..., c] + corr, patched[..., c])
     patched = np.clip(patched, 0, 255)
     soft = box_mean(erase.astype(np.float32), 1)[..., None]
     out = (patched * soft + img * (1 - soft) + 0.5).astype(np.uint8)
@@ -569,7 +691,7 @@ def _erase_full(erase, grow=None, protect=True):
 
 def _text_core():
     """حبر الكلام نفسه (من غير السطور الطويلة)."""
-    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"])
+    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"] | STATE.get("dl", False))
 
 
 def clean_rgba(protect=True):
@@ -1887,6 +2009,26 @@ function drawStamp(ctx){
   ctx.drawImage(s.view || s.canvas, -w / 2, -h / 2, w, h);
   ctx.restore();
 }
+
+// ---------------- شريط الأيقونات (زي الفوتوشوب)
+document.querySelectorAll("#toolbar .tb[data-t]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#toolbar .tb[data-t]").forEach(x => x.classList.remove("on")); b.classList.add("on");
+  const old = document.querySelector('#tool button[data-t="' + b.dataset.t + '"]'); if (old) old.click();
+});
+$("tbUndo").onclick = () => $("btnUndo").click();
+$("tbRedo").onclick = () => $("btnRedo").click();
+const setBrush = v => { v = Math.max(4, Math.min(150, v)); $("brushR").value = v; $("v_brushR").textContent = v; $("tbSize").textContent = v; };
+$("tbBig").onclick = () => setBrush(+$("brushR").value + 6);
+$("tbSmall").onclick = () => setBrush(+$("brushR").value - 6);
+$("brushR").addEventListener("input", () => { $("tbSize").textContent = $("brushR").value; });
+$("tbDiff").onclick = () => document.querySelector('#view button[data-v="' + (S.view === "diff" ? "result" : "diff") + '"]').click();
+$("tbReveal").onclick = () => document.querySelector('#view button[data-v="' + (S.view === "reveal" ? "result" : "reveal") + '"]').click();
+document.addEventListener("keydown", e => {                 // اختصارات زي الفوتوشوب
+  if (e.ctrlKey || e.metaKey || /TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) return;
+  const k = { e: "smart", b: "eraser", r: "restore", t: "add", m: "erase", v: "select" }[e.key.toLowerCase()];
+  if (k){ const b = document.querySelector('#toolbar .tb[data-t="' + k + '"]'); if (b) b.click(); }
+  if (e.key === "]") $("tbBig").click(); if (e.key === "[") $("tbSmall").click();
+});
 
 initPython();
 </script>

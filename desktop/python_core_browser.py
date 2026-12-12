@@ -154,11 +154,109 @@ def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
     Lh, Lv = max(80, W // 25), max(80, H // 25)
     hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
     STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
+    _detect_dotted(mask | weak, int(stroke))
     return int(mask.sum())
 
 
+def _close_h(m, g):
+    """قفل أفقي: يوصّل النقط اللي بينها مسافة أقل من g."""
+    if g <= 0:
+        return m
+    d = m.copy()
+    for k in range(1, g + 1):
+        d[:, k:] |= m[:, :-k]
+    e = d.copy()
+    for k in range(1, g + 1):
+        e[:, :-k] &= d[:, k:]
+    return e
+
+
+def _detect_dotted(ink, s):
+    """
+    يلاقي السطور المنقّطة (..........) ويحسب المسافة بين النقط (الإيقاع)،
+    عشان لما الكلام اللي فوقها يتمسح، النقط تتكمّل بنفس الإيقاع ومكانها بالظبط.
+    """
+    H, W = ink.shape
+    s = max(4, s)
+    L = max(120, W // 8)
+    cand = runs_mask(_close_h(ink, min(3 * s, 40)), L, 1)
+    thick = runs_mask(cand, max(5, int(0.7 * s)), 0)          # الكلام بيبقى سميك، النقط رفيعة
+    thin = cand & ~thick & ~STATE["hl"]
+    rows = thin.sum(1) >= 0.5 * L
+    dper = np.zeros((H, W), np.int16)
+    dl = np.zeros((H, W), bool)
+    bands = []
+    y = 0
+    while y < H:
+        if not rows[y]:
+            y += 1
+            continue
+        y0 = y
+        while y < H and rows[y]:
+            y += 1
+        y1 = y
+        if y1 - y0 > max(10, s):                                  # أعرض من سطر نقط
+            continue
+        Y0, Y1 = max(0, y0 - 2), min(H, y1 + 2)
+        cols = np.where(thin[y0:y1].any(0))[0]
+        if len(cols) < L * 0.5:
+            continue
+        X0, X1 = int(cols.min()), int(cols.max()) + 1
+        txt = dilate_bin(thick[Y0:Y1, X0:X1], 2).any(0)          # أعمدة فيها كلام راكب على النقط
+        prof = ink[Y0:Y1, X0:X1].any(0).astype(np.float32)
+        best, P = 0.0, 0
+        for lag in range(5, min(4 * s, 80)):
+            a, b = prof[:-lag], prof[lag:]
+            ok = ~(txt[:-lag] | txt[lag:])
+            if ok.sum() < 50:
+                continue
+            sc = float((a * b)[ok].mean() / max(1e-6, a[ok].mean()))
+            if sc > best + 0.02:
+                best, P = sc, lag
+        def score(lag):
+            a_, b_ = prof[:-lag], prof[lag:]; ok_ = ~(txt[:-lag] | txt[lag:])
+            return float((a_ * b_)[ok_].mean() / max(1e-6, a_[ok_].mean())) if ok_.sum() > 30 else 0.0
+        if P:                                                     # الإيقاع الأساسي (مش مضاعفه)
+            for dv in (6, 5, 4, 3, 2):
+                if P % dv == 0 and P // dv >= 5 and score(P // dv) >= best - 0.12:
+                    P = P // dv; best = score(P); break
+        nt = prof[~txt]
+        runs = int(((nt[1:] > 0) & (nt[:-1] == 0)).sum()) if nt.size > 1 else 0
+        if P and (runs < 0.5 * nt.size / P or runs < 12):
+            continue                                              # النقط لازم تبقى كتير ومتكررة
+        # النقط منتظمة: أطوال النقط والمسافات بينها متقاربة (الكلام مش كده)
+        ntc = (nt > 0).astype(np.int8)
+        e0 = np.flatnonzero(np.diff(np.r_[0, ntc, 0]))
+        for st_, en_ in zip(e0[0::2], e0[1::2]):                  # شيل النقط الصغيرة أوي (وسخ)
+            if en_ - st_ <= 2:
+                ntc[st_:en_] = 0
+        edges = np.flatnonzero(np.diff(np.r_[0, ntc, 0]))
+        on = edges[1::2] - edges[0::2]
+        off = edges[2::2] - edges[1:-1:2] if len(edges) > 2 else np.array([1])
+        off = off[off < 3 * P] if P else off
+        def regular(v):
+            if len(v) < 6:
+                return 0.0
+            md = float(np.median(v))
+            return float((np.abs(v - md) <= max(1.5, 0.4 * md)).mean())
+        if regular(on) < 0.65 or regular(off) < 0.65:
+            continue
+        duty = float(prof[~txt].mean()) if (~txt).sum() else 1.0
+        if P >= 4:                                                # النقط: عند نص المسافة المفروض مفيش تطابق
+            h2 = P // 2; a2, b2 = prof[:-h2], prof[h2:]; ok2 = ~(txt[:-h2] | txt[h2:])
+            half = float((a2 * b2)[ok2].mean() / max(1e-6, a2[ok2].mean())) if ok2.sum() else 1.0
+            if best - half < 0.3:
+                continue
+        if P == 0 or best < 0.6 or (~txt).sum() < 0.4 * len(txt) or not (0.08 < duty < 0.75):
+            continue                                              # مش سطر نقط (غالبًا جزء من الكلام)
+        dper[Y0:Y1, X0:X1] = P
+        dl[Y0:Y1, X0:X1] = ink[Y0:Y1, X0:X1] & ~dilate_bin(thick[Y0:Y1, X0:X1], 1)
+        bands.append((Y0, Y1, X0, X1, P))
+    STATE.update(dper=dper, dl=dl, dbands=bands)
+
+
 def lines_mask(frac=25):
-    return STATE["hl"] | STATE["vl"]
+    return STATE["hl"] | STATE["vl"] | STATE.get("dl", False)
 
 
 def _rgba(rgb, alpha=None):
@@ -179,6 +277,8 @@ def _shift(a, dy, dx, fill=0):
     """إزاحة مصفوفة بمقدار (dy, dx) بكسل."""
     out = np.full_like(a, fill)
     H, W = a.shape[:2]
+    if abs(dy) >= H or abs(dx) >= W:
+        return out
     ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
     xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
     out[yd, xd] = a[ys, xs]
@@ -215,7 +315,7 @@ def _erase(erase, grow=None, protect=True, halo=True):
     x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
     if (y1 - y0) * (x1 - x0) > 0.8 * H * W:
         return _erase_full(erase, grow, protect)
-    keys = ("img", "bg", "mask", "hl", "vl", "weak")
+    keys = ("img", "bg", "mask", "hl", "vl", "weak", "dper", "dl")
     full = {k: STATE[k] for k in keys}
     try:
         for k in keys:
@@ -259,11 +359,22 @@ def _erase_full(erase, grow=None, protect=True):
         tgt = rest & vl
         left = _borrow(tgt, vl & ~erase, resid, fill, [o for d in steps for o in ((d, 0), (-d, 0))])
         rest &= ~(tgt & ~left)
+        # 3) السطور المنقّطة: كمّل النقط بنفس الإيقاع (مضاعفات المسافة بين النقط) فتيجي في مكانها بالظبط
+        dper = STATE.get("dper")
+        if dper is not None and dper.any():
+            for P in np.unique(dper[rest]):
+                if P <= 0:
+                    continue
+                band = dper == P
+                tgt = rest & band
+                left = _borrow(tgt, band & ~erase, resid, fill, [o for k in range(1, 80) for o in ((0, int(k * P)), (0, -int(k * P)))])
+                rest &= ~(tgt & ~left)
     # 3) باقي المكان: حُبيبات ورق من مكان نضيف (مش حبر ومش سطر)
-    bad = erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1)   # بعيد عن الحروف (ألوان الضغط حواليها)
+    bad = erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1) | dilate_bin(STATE.get("dper", np.zeros(1)) > 0, 1) if STATE.get("dper") is not None else erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1)   # بعيد عن الحروف (ألوان الضغط حواليها)
     offs = []
     for d in steps[:8]:
         offs += [(-d, 0), (d, 0), (0, d), (0, -d), (-d, d), (d, -d)]
+    tex = rest.copy()                      # البكسلات اللي اتكمّلت بنسيج الورق (مش من السطور)
     left = _borrow(rest, ~bad, resid, fill, offs)
     if left.any():
         fill[left] = np.random.default_rng(0).normal(0, 2.0, (int(left.sum()), 3)).astype(np.int16)
@@ -272,13 +383,13 @@ def _erase_full(erase, grow=None, protect=True):
     ring = dilate_bin(erase, max(3, s // 3)) & ~erase & ~dilate_bin(mask, 1)
     R = max(6, s)
     rw = box_mean(ring.astype(np.float32), R)
-    ew = box_mean(erase.astype(np.float32), R)
+    ew = box_mean(tex.astype(np.float32), R)
     ok = (rw > 0.02) & (ew > 0.02)
     for c in range(3):
         mr = box_mean(img[..., c].astype(np.float32) * ring, R) / np.maximum(rw, 1e-6)
-        mf = box_mean(patched[..., c] * erase, R) / np.maximum(ew, 1e-6)
+        mf = box_mean(patched[..., c] * tex, R) / np.maximum(ew, 1e-6)
         corr = np.where(ok, mr - mf, 0)
-        patched[..., c] = np.where(erase, patched[..., c] + corr, patched[..., c])
+        patched[..., c] = np.where(tex, patched[..., c] + corr, patched[..., c])
     patched = np.clip(patched, 0, 255)
     soft = box_mean(erase.astype(np.float32), 1)[..., None]
     out = (patched * soft + img * (1 - soft) + 0.5).astype(np.uint8)
@@ -290,7 +401,7 @@ def _erase_full(erase, grow=None, protect=True):
 
 def _text_core():
     """حبر الكلام نفسه (من غير السطور الطويلة)."""
-    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"])
+    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"] | STATE.get("dl", False))
 
 
 def clean_rgba(protect=True):
