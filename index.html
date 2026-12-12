@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مكتب م/ وائل عبدالسيد — فصل النص عن الصورة</title>
 <!-- بايثون جوه المتصفح + قراءة النص (أول مرة بس محتاج نت، وبعدها المتصفح بيحفظهم) -->
-<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<!-- بايثون (Pyodide) متخزّن على نفس الموقع في فولدر pyodide/ عشان المتصفح ما يمنعوش -->
+<script>
+  window.PY_BASE = (location.protocol === "file:") ? "https://wailabdelsayed2027-tech.github.io/wael-image-text/pyodide/" : new URL("pyodide/", location.href).href;
+  window.PY_SCRIPT = new Promise((ok, bad) => {
+    const add = (src, next) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = next; document.head.appendChild(s); };
+    add(PY_BASE + "pyodide.js", () => add("https://wailabdelsayed2027-tech.github.io/wael-image-text/pyodide/pyodide.js", () => bad(new Error("ملف بايثون ما وصلش"))));
+  });
+</script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
 <!-- موديلات الذكاء الاصطناعي (MI-GAN / PaddleOCR / Real-ESRGAN) بتشتغل بـ ONNX Runtime جوه المتصفح -->
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
@@ -971,9 +978,15 @@ if (window.self !== window.top) showErr("ℹ️ البرنامج مفتوح جو
 
 // ------------------------------------------------------------ بايثون
 async function initPython(){
-  if (typeof loadPyodide === "undefined"){ pyFailed(new Error("ملف Pyodide اتمنع أو ما وصلش")); return; }
   try{
-    S.py = await loadPyodide();
+    await window.PY_SCRIPT;
+    status("⏳ جاري تحميل بايثون…");
+    let base = window.PY_BASE;
+    try{ S.py = await loadPyodide({ indexURL: base }); }
+    catch(e1){
+      console.warn(e1); base = "https://wailabdelsayed2027-tech.github.io/wael-image-text/pyodide/";
+      S.py = await loadPyodide({ indexURL: base });
+    }
     status("⏳ تحميل numpy…");
     await S.py.loadPackage("numpy");
     S.py.runPython($("pycode").textContent);
