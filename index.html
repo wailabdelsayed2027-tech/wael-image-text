@@ -199,7 +199,7 @@
         <p class="hint" style="margin:4px 0 0">🧽 الاستيكة الذكية: عدّي على الكلمة مرة واحدة تتمسح كلها والورقة تفضل زي ما هي. · استيكة: بتمسح الحبر تحت الفرشة بس. · ↩️ رجّع الأصل: عدّي على أي حتة ترجع زي الصورة الأصلية بالظبط. · القراءة (اقرا النص) اختيارية — للتعديل في كلام موجود.</p>
       </div>
       <div class="grid2" style="margin-top:12px">
-        <figure><figcaption><b>✏️ اشتغل هنا</b><span class="seg" id="view"><button data-v="result" class="on">النتيجة</button><button data-v="ink">طبقة الكلام</button><button data-v="paper">طبقة الورقة</button></span><button class="btn primary" data-dl="cvOut" data-name="result.png">تحميل</button></figcaption><canvas id="cvOut" class="checker" style="cursor:crosshair;touch-action:none"></canvas></figure>
+        <figure><figcaption><b>✏️ اشتغل هنا</b><span class="seg" id="view"><button data-v="result" class="on">النتيجة</button><button data-v="ink">طبقة الكلام</button><button data-v="paper">طبقة الورقة</button><button data-v="diff" title="كل بكسل اتغير عن الأصل">🔍 فلتر الفرق</button><button data-v="reveal" title="بيكبّر أي أثر خفيف للمسح">🔦 كشف الأثر</button></span><button class="btn primary" data-dl="cvOut" data-name="result.png">تحميل</button></figcaption><div id="verify" class="hint" style="margin:0 0 6px;padding:6px 8px;border-radius:8px;background:#f3f6f1"></div><canvas id="cvOut" class="checker" style="cursor:crosshair;touch-action:none"></canvas></figure>
         <figure><figcaption><span>الأصل (للمقارنة) <span class="legend"><span style="background:var(--green)"></span>سطر مقروء<span style="background:var(--red)"></span>اتشال<span style="background:var(--blue)"></span>جديد</span></span></figcaption><canvas id="cvBoxes" style="cursor:crosshair;touch-action:none"></canvas></figure>
       </div>
       <div class="card" style="margin-top:12px">
@@ -1186,9 +1186,12 @@ async function composeNow(){
   if (!S.analyzed) return;
   await ensureFont();
   if (!(await ensurePaper())) return;
-  const base = buildBase(S.view || "result");
+  const v = S.view || "result";
+  const base = buildBase(v === "diff" || v === "reveal" ? "result" : v);
   const out = $("cvOut"); out.width = S.W; out.height = S.H;
   const ctx = out.getContext("2d"); ctx.drawImage(base, 0, 0);
+  verifyLayers(base);
+  if (v === "diff" || v === "reveal"){ applyFilter(ctx, base, v); drawBoxes(); updateButtons(); return; }
   if ((S.view || "result") === "result"){
     const rer = S.mode === "rerender";
     if ($("vis2").checked) for (const it of S.items.filter(it => it.show && (rer || changed(it)))) drawItem(ctx, it, $("fitw").checked);
@@ -1218,10 +1221,52 @@ async function ensurePaper(){
       S.mod = py("layer_masks_bytes").slice(0, S.W * S.H);
     }
     S.core = py("core_mask_bytes");
-    S.paper = pc; S.paperKey = key;
+    S.paper = pc; S.paperKey = key; S.paperHash = canvasHash(pc);
     const c = $("cvClean"); c.width = S.W; c.height = S.H; c.getContext("2d").drawImage(pc, 0, 0);
   }catch(e){ console.error(e); showErr("❌ طبقة الورقة: " + String(e.message || e).replace(/</g, "&lt;")); busy(false); return false; }
   busy(false); return true;
+}
+
+// ---------------- التحقق: الورقة ما اتلمستش + ولا بكسل برّه الكلام اتغير
+function canvasHash(c){
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let h = 2166136261;
+  for (let i = 0; i < d.length; i += 3) h = Math.imul(h ^ d[i], 16777619);
+  return h >>> 0;
+}
+function verifyLayers(base){
+  const W = S.W, H = S.H, o = base.getContext("2d").getImageData(0, 0, W, H).data, s = S.img.getContext("2d").getImageData(0, 0, W, H).data;
+  let outside = 0, inside = 0;
+  for (let i = 0; i < W * H; i++){ const j = i * 4;
+    if (o[j] !== s[j] || o[j + 1] !== s[j + 1] || o[j + 2] !== s[j + 2]){ if (S.mod[i]) inside++; else outside++; } }
+  const paperOk = canvasHash(S.paper) === S.paperHash;
+  const ok = paperOk && outside === 0;
+  $("verify").style.background = ok ? "#eef7ef" : "#fdecea";
+  $("verify").textContent = `🛡️ التحقق: طبقة الورقة ${paperOk ? "سليمة ما اتغيرتش ✅" : "اتغيرت ❌"} · بكسلات برّه الكلام اتغيرت: ${outside.toLocaleString("ar-EG")} ${outside === 0 ? "✅" : "❌"} · بكسلات كلام اتشالت: ${inside.toLocaleString("ar-EG")}`;
+  S.lastVerify = { paperOk, outside, inside };
+}
+function applyFilter(ctx, base, v){
+  const W = S.W, H = S.H, od = base.getContext("2d").getImageData(0, 0, W, H), o = od.data;
+  const s = S.img.getContext("2d").getImageData(0, 0, W, H).data, out = ctx.createImageData(W, H), q = out.data;
+  if (v === "diff"){
+    // رمادي = زي الأصل بالظبط · أحمر = كلام اتشال واتكمّل مكانه · أصفر = تغيير برّه الكلام (المفروض صفر)
+    for (let i = 0; i < W * H; i++){ const j = i * 4, g = (s[j] + s[j + 1] + s[j + 2]) / 3;
+      const d = Math.abs(o[j] - s[j]) + Math.abs(o[j + 1] - s[j + 1]) + Math.abs(o[j + 2] - s[j + 2]);
+      if (!d){ const c = 170 + g / 4; q[j] = q[j + 1] = q[j + 2] = c; }
+      else if (S.mod[i]){ q[j] = 230; q[j + 1] = 60; q[j + 2] = 50; }
+      else { q[j] = 255; q[j + 1] = 210; q[j + 2] = 0; }
+      q[j + 3] = 255; }
+  } else {
+    // كشف الأثر: بيطرح المتوسط المحلي ويكبّر الفرق ×6 — أي بقعة أو ظل حرف باقي بيبان
+    const g = new Float32Array(W * H); for (let i = 0; i < W * H; i++) g[i] = (o[i * 4] + o[i * 4 + 1] + o[i * 4 + 2]) / 3;
+    const r = Math.max(6, Math.round(+$("stroke").value)), I = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++){ let row = 0; for (let x = 0; x < W; x++){ row += g[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row; } }
+    for (let y = 0; y < H; y++){ const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+      for (let x = 0; x < W; x++){ const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
+        const m = (I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0]) / ((y1 - y0) * (x1 - x0));
+        const val = Math.max(0, Math.min(255, 128 + (g[y * W + x] - m) * 6)), j = (y * W + x) * 4;
+        q[j] = q[j + 1] = q[j + 2] = val; q[j + 3] = 255; } }
+  }
+  ctx.putImageData(out, 0, 0);
 }
 
 function smartFlood(seedMask){
