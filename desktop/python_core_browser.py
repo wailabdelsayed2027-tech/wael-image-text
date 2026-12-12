@@ -148,7 +148,8 @@ def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
     if min_nb > 1:     # شيل النقط الصغيرة (وسخ/حبيبات الورق)
         mask &= box_mean(mask.astype(np.float32), 1) * 9 >= min_nb - 0.5
     STATE.update(img=img, bg=bg, dark=dark, mask=mask, W=W, H=H, stroke=int(stroke))
-    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة)
+    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة) وأطراف الحروف الباهتة
+    STATE["weak"] = weak
     Lh, Lv = max(80, W // 25), max(80, H // 25)
     hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
     STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
@@ -197,6 +198,36 @@ def _borrow(target, valid, resid, fill, offsets):
 
 
 def _erase(erase, grow=None, protect=True):
+    """نفس المسح، بس على الحتة اللي فيها مسح وحواليها (أسرع بكتير)، ومع التقاط الأطراف الباهتة."""
+    if not erase.any():
+        return STATE["img"].copy()
+    s = max(4, int(STATE.get("stroke", 15)))
+    if grow is None:
+        grow = max(2, s // 6)
+    # أطراف الحروف الباهتة (ضغط JPEG / غباشة): بكسل باهت لازق في الحبر = جزء منه
+    halo = STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"])
+    erase = erase | halo
+    H, W = erase.shape
+    ys, xs = np.where(erase)
+    P = 31 * s + 16
+    y0, y1 = max(0, ys.min() - P), min(H, ys.max() + P + 1)
+    x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
+    if (y1 - y0) * (x1 - x0) > 0.8 * H * W:
+        return _erase_full(erase, grow, protect)
+    keys = ("img", "bg", "mask", "hl", "vl", "weak")
+    full = {k: STATE[k] for k in keys}
+    try:
+        for k in keys:
+            STATE[k] = full[k][y0:y1, x0:x1]
+        part = _erase_full(erase[y0:y1, x0:x1], grow, protect)
+    finally:
+        STATE.update(full)
+    out = full["img"].copy()
+    out[y0:y1, x0:x1] = part
+    return out
+
+
+def _erase_full(erase, grow=None, protect=True):
     """
     يمسح البكسلات ويكمّل الورقة مكانها بنسيج الورقة الحقيقي:
     - الحُبيبات بتتاخد من مكان نضيف قريب وتتركّب على لون الورقة المحسوب.
@@ -261,15 +292,62 @@ def boxes_mask(boxes, pad=3):
     return m
 
 
-def erase_boxes_rgba(boxes_json, protect=True):
-    """يمسح الحبر جوه المربعات بس، ويسيب الحدود."""
+def _grow_strokes(seed, core, max_iter=400):
+    """الاستيكة الذكية: من النقط اللي لمستها، كمّل على الحرف/الكلمة كلها (الحبر المتصل بيها)."""
+    H, W = core.shape
+    ys, xs = np.where(seed)
+    s = max(4, int(STATE.get("stroke", 15)))
+    P = 12 * s
+    y0, y1 = max(0, ys.min() - P), min(H, ys.max() + P + 1)
+    x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
+    c = core[y0:y1, x0:x1]
+    cur = seed[y0:y1, x0:x1] & c
+    for _ in range(max_iter):
+        nxt = cur.copy()
+        nxt[1:] |= cur[:-1]; nxt[:-1] |= cur[1:]; nxt[:, 1:] |= cur[:, :-1]; nxt[:, :-1] |= cur[:, 1:]
+        nxt[1:, 1:] |= cur[:-1, :-1]; nxt[:-1, :-1] |= cur[1:, 1:]; nxt[1:, :-1] |= cur[:-1, 1:]; nxt[:-1, 1:] |= cur[1:, :-1]
+        nxt &= c
+        if nxt.sum() == cur.sum():
+            break
+        cur = nxt
+    out = np.zeros_like(seed)
+    out[y0:y1, x0:x1] = cur
+    return out
+
+
+def _brush(brush):
+    """فرشة المستخدم: 1 = استيكة للكلام بس (الورقة تفضل)، 2 = امسح كل حاجة تحت الفرشة،
+    3 = استيكة ذكية (بتمسح الكلمة كلها اللي لمستها)."""
+    if brush is None or type(brush).__name__ in ("JsNull", "JsUndefined") or not hasattr(brush, "__len__") and not hasattr(brush, "to_bytes"):
+        return None, None
+    b = np.frombuffer(_b(brush), np.uint8).reshape(STATE["H"], STATE["W"])
+    if not b.any():
+        return None, None
+    ink = b == 1
+    smart = b == 3
+    if smart.any():
+        ink = ink | _grow_strokes(dilate_bin(smart, 1), dilate_bin(_text_core(), 1))
+    return ink, b == 2
+
+
+def _erase_from(boxes_json, protect, brush=None):
     boxes = json.loads(boxes_json)
     region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
         boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    b_ink, b_all = _brush(brush)
+    if b_ink is not None:
+        region |= b_ink
     erase = STATE["mask"] & region
     if protect:
         erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
-    return _rgba(_erase(erase, protect=protect))
+    if b_all is not None:
+        erase |= b_all
+    return erase
+
+
+def erase_boxes_rgba(boxes_json, protect=True, brush=None):
+    """يمسح الحبر جوه المربعات وتحت الاستيكة، ويسيب الورقة والحدود."""
+    return _rgba(_erase(_erase_from(boxes_json, protect, brush), protect=protect))
 
 
 def box_colors(boxes_json):
@@ -429,14 +507,11 @@ def read_docx(data):
 
 
 # ------------------------------------------------------------ الختم
-def erase_mask_bytes(boxes_json, protect=True):
+def erase_mask_bytes(boxes_json, protect=True, brush=None):
     """ماسك المسح (0/255) — للمسح بالذكاء الاصطناعي في المتصفح."""
-    boxes = json.loads(boxes_json)
-    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
-        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
-    erase = STATE["mask"] & region
-    if protect:
-        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    erase = _erase_from(boxes_json, protect, brush)
+    if erase.any():
+        erase |= STATE["weak"] & dilate_bin(erase, 3) & ~(STATE["hl"] | STATE["vl"])
     r = max(4, int(STATE.get("stroke", 15)) // 3)        # الذكاء الاصطناعي لازم ما يشوفش أي بقايا من الحروف
     return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
 
@@ -508,3 +583,13 @@ def stamp_layer_rgba():
 
 def unstamped_rgba():
     return _rgba(STATE["unstamped"])
+
+
+def mask_overlay_rgba():
+    """الأصل وعليه اللي البرنامج شايفه كلام (أحمر) — عشان تظبط الحساسية."""
+    img = STATE["img"].astype(np.float32).copy()
+    m = STATE["mask"]
+    img[m] = img[m] * 0.35 + np.array([230, 30, 30], np.float32) * 0.65
+    lm = lines_mask() & m
+    img[lm] = img[lm] * 0.35 + np.array([30, 120, 230], np.float32) * 0.65
+    return _rgba(img.astype(np.uint8))

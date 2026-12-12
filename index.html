@@ -108,7 +108,7 @@
   <main>
     <div class="tabs">
       <div class="tab on" data-p="p1">① فصل الكلام عن الورقة</div>
-      <div class="tab" data-p="p2">② قراءة النص وتعديله</div>
+      <div class="tab" data-p="p2">② التعديل: استيكة · إضافة · قراءة</div>
       <div class="tab" data-p="p3">③ وورد: تصدير واسترجاع</div>
       <div class="tab" data-p="p4">④ إزالة خلفية صورة</div>
       <div class="tab" data-p="p5">⑤ الختم</div>
@@ -121,6 +121,15 @@
         <figure><figcaption>الأصل</figcaption><canvas id="cvOrig"></canvas></figure>
         <figure><figcaption>الكلام لوحده (شفاف) <button class="btn" data-dl="cvInk" data-name="ink_layer.png">تحميل</button></figcaption><canvas id="cvInk" class="checker"></canvas></figure>
         <figure><figcaption>الورقة من غير كلام <button class="btn" data-dl="cvClean" data-name="clean_paper.png">تحميل</button></figcaption><canvas id="cvClean"></canvas></figure>
+      </div>
+      <div class="card" id="p1tools" style="display:none;margin-top:12px">
+        <div class="row">
+          <button class="btn" id="btnOverlay">اعرض اللي البرنامج شايفه كلام (أحمر) وحدود (أزرق)</button>
+          <button class="btn" id="btnCleanAI">نضّف الورقة بالذكاء الاصطناعي (أدق في الصور الصعبة)</button>
+          <button class="btn primary" id="btnGoEdit">عدّل على الصورة: استيكة / إضافة / رجّع الأصل ←</button>
+        </div>
+        <p class="hint">لو حتة من الورقة نفسها (بقعة، تنية، ظل) ظاهرة باللون الأحمر، زوّد «أقل فرق عن لون الورقة» من الشريط الجانبي. ولو فيه حروف مش حمرا، قلّله. وتقدر ترجّع أي حتة للأصل بفرشة «رجّع الأصل» في تاب ②.</p>
+        <canvas id="cvOverlay" style="display:none;margin-top:8px"></canvas>
       </div>
     </section>
 
@@ -140,11 +149,18 @@
         </div>
         <div class="row">
           <span class="hint">على الصورة الشمال:</span>
-          <div class="seg" id="tool"><button data-t="select" class="on">تحديد سطر</button><button data-t="erase">مسح منطقة ✏️</button><button data-t="add">إضافة نص جديد ➕</button><button data-t="stamp">تحريك الختم 🔵</button></div>
+          <div class="seg" id="tool" style="flex-wrap:wrap"><button data-t="smart" class="on">🧽 استيكة ذكية</button><button data-t="eraser">استيكة</button><button data-t="restore">↩️ رجّع الأصل</button><button data-t="add">➕ إضافة نص</button><button data-t="erase">▭ مسح مستطيل</button><button data-t="select">تحديد سطر</button><button data-t="stamp">🔵 تحريك الختم</button></div>
           <span class="hint">طريقة الرسم:</span>
           <div class="seg" id="mode"><button data-m="preserve" class="on">حافظ على الأصل (خط إيد)</button><button data-m="rerender">اكتب الكل من جديد (مطبوع)</button></div>
           <label><input type="checkbox" id="fitw" checked> صغّر الكلام لو أعرض من المربع</label>
         </div>
+        <div class="row">
+          <label>حجم الفرشة</label><input type="range" id="brushR" min="4" max="150" value="22" style="width:160px"><span class="val" id="v_brushR" style="float:none">22</span>
+          <label><input type="checkbox" id="eraseAll"> الاستيكة تمسح كل حاجة تحتها (مش الكلام بس)</label>
+          <button class="btn" id="btnUndo" title="رجوع">↶ رجوع</button><button class="btn" id="btnRedo" title="إعادة">↷ إعادة</button>
+          <button class="btn" id="btnResetAll">رجّع الصورة كلها للأصل</button>
+        </div>
+        <p class="hint" style="margin:4px 0 0">🧽 الاستيكة الذكية: عدّي على الكلمة مرة واحدة تتمسح كلها والورقة تفضل زي ما هي. · استيكة: بتمسح الحبر تحت الفرشة بس. · ↩️ رجّع الأصل: عدّي على أي حتة ترجع زي الصورة الأصلية بالظبط. · القراءة (اقرا النص) اختيارية — للتعديل في كلام موجود.</p>
       </div>
       <div class="grid2" style="margin-top:12px">
         <figure><figcaption><span>السطور <span class="legend"><span style="background:var(--green)"></span>ظاهر<span style="background:var(--red)"></span>هيتمسح<span style="background:var(--blue)"></span>جديد<span style="background:#e67e22"></span>مسح يدوي</span></span></figcaption><canvas id="cvBoxes" style="cursor:crosshair;touch-action:none"></canvas></figure>
@@ -375,7 +391,8 @@ def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
     if min_nb > 1:     # شيل النقط الصغيرة (وسخ/حبيبات الورق)
         mask &= box_mean(mask.astype(np.float32), 1) * 9 >= min_nb - 0.5
     STATE.update(img=img, bg=bg, dark=dark, mask=mask, W=W, H=H, stroke=int(stroke))
-    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة)
+    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة) وأطراف الحروف الباهتة
+    STATE["weak"] = weak
     Lh, Lv = max(80, W // 25), max(80, H // 25)
     hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
     STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
@@ -424,6 +441,36 @@ def _borrow(target, valid, resid, fill, offsets):
 
 
 def _erase(erase, grow=None, protect=True):
+    """نفس المسح، بس على الحتة اللي فيها مسح وحواليها (أسرع بكتير)، ومع التقاط الأطراف الباهتة."""
+    if not erase.any():
+        return STATE["img"].copy()
+    s = max(4, int(STATE.get("stroke", 15)))
+    if grow is None:
+        grow = max(2, s // 6)
+    # أطراف الحروف الباهتة (ضغط JPEG / غباشة): بكسل باهت لازق في الحبر = جزء منه
+    halo = STATE["weak"] & dilate_bin(erase, grow + 2) & ~(STATE["hl"] | STATE["vl"])
+    erase = erase | halo
+    H, W = erase.shape
+    ys, xs = np.where(erase)
+    P = 31 * s + 16
+    y0, y1 = max(0, ys.min() - P), min(H, ys.max() + P + 1)
+    x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
+    if (y1 - y0) * (x1 - x0) > 0.8 * H * W:
+        return _erase_full(erase, grow, protect)
+    keys = ("img", "bg", "mask", "hl", "vl", "weak")
+    full = {k: STATE[k] for k in keys}
+    try:
+        for k in keys:
+            STATE[k] = full[k][y0:y1, x0:x1]
+        part = _erase_full(erase[y0:y1, x0:x1], grow, protect)
+    finally:
+        STATE.update(full)
+    out = full["img"].copy()
+    out[y0:y1, x0:x1] = part
+    return out
+
+
+def _erase_full(erase, grow=None, protect=True):
     """
     يمسح البكسلات ويكمّل الورقة مكانها بنسيج الورقة الحقيقي:
     - الحُبيبات بتتاخد من مكان نضيف قريب وتتركّب على لون الورقة المحسوب.
@@ -488,15 +535,62 @@ def boxes_mask(boxes, pad=3):
     return m
 
 
-def erase_boxes_rgba(boxes_json, protect=True):
-    """يمسح الحبر جوه المربعات بس، ويسيب الحدود."""
+def _grow_strokes(seed, core, max_iter=400):
+    """الاستيكة الذكية: من النقط اللي لمستها، كمّل على الحرف/الكلمة كلها (الحبر المتصل بيها)."""
+    H, W = core.shape
+    ys, xs = np.where(seed)
+    s = max(4, int(STATE.get("stroke", 15)))
+    P = 12 * s
+    y0, y1 = max(0, ys.min() - P), min(H, ys.max() + P + 1)
+    x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
+    c = core[y0:y1, x0:x1]
+    cur = seed[y0:y1, x0:x1] & c
+    for _ in range(max_iter):
+        nxt = cur.copy()
+        nxt[1:] |= cur[:-1]; nxt[:-1] |= cur[1:]; nxt[:, 1:] |= cur[:, :-1]; nxt[:, :-1] |= cur[:, 1:]
+        nxt[1:, 1:] |= cur[:-1, :-1]; nxt[:-1, :-1] |= cur[1:, 1:]; nxt[1:, :-1] |= cur[:-1, 1:]; nxt[:-1, 1:] |= cur[1:, :-1]
+        nxt &= c
+        if nxt.sum() == cur.sum():
+            break
+        cur = nxt
+    out = np.zeros_like(seed)
+    out[y0:y1, x0:x1] = cur
+    return out
+
+
+def _brush(brush):
+    """فرشة المستخدم: 1 = استيكة للكلام بس (الورقة تفضل)، 2 = امسح كل حاجة تحت الفرشة،
+    3 = استيكة ذكية (بتمسح الكلمة كلها اللي لمستها)."""
+    if brush is None or type(brush).__name__ in ("JsNull", "JsUndefined") or not hasattr(brush, "__len__") and not hasattr(brush, "to_bytes"):
+        return None, None
+    b = np.frombuffer(_b(brush), np.uint8).reshape(STATE["H"], STATE["W"])
+    if not b.any():
+        return None, None
+    ink = b == 1
+    smart = b == 3
+    if smart.any():
+        ink = ink | _grow_strokes(dilate_bin(smart, 1), dilate_bin(_text_core(), 1))
+    return ink, b == 2
+
+
+def _erase_from(boxes_json, protect, brush=None):
     boxes = json.loads(boxes_json)
     region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
         boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    b_ink, b_all = _brush(brush)
+    if b_ink is not None:
+        region |= b_ink
     erase = STATE["mask"] & region
     if protect:
         erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
-    return _rgba(_erase(erase, protect=protect))
+    if b_all is not None:
+        erase |= b_all
+    return erase
+
+
+def erase_boxes_rgba(boxes_json, protect=True, brush=None):
+    """يمسح الحبر جوه المربعات وتحت الاستيكة، ويسيب الورقة والحدود."""
+    return _rgba(_erase(_erase_from(boxes_json, protect, brush), protect=protect))
 
 
 def box_colors(boxes_json):
@@ -656,14 +750,11 @@ def read_docx(data):
 
 
 # ------------------------------------------------------------ الختم
-def erase_mask_bytes(boxes_json, protect=True):
+def erase_mask_bytes(boxes_json, protect=True, brush=None):
     """ماسك المسح (0/255) — للمسح بالذكاء الاصطناعي في المتصفح."""
-    boxes = json.loads(boxes_json)
-    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
-        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
-    erase = STATE["mask"] & region
-    if protect:
-        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    erase = _erase_from(boxes_json, protect, brush)
+    if erase.any():
+        erase |= STATE["weak"] & dilate_bin(erase, 3) & ~(STATE["hl"] | STATE["vl"])
     r = max(4, int(STATE.get("stroke", 15)) // 3)        # الذكاء الاصطناعي لازم ما يشوفش أي بقايا من الحروف
     return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
 
@@ -736,13 +827,23 @@ def stamp_layer_rgba():
 def unstamped_rgba():
     return _rgba(STATE["unstamped"])
 
+
+def mask_overlay_rgba():
+    """الأصل وعليه اللي البرنامج شايفه كلام (أحمر) — عشان تظبط الحساسية."""
+    img = STATE["img"].astype(np.float32).copy()
+    m = STATE["mask"]
+    img[m] = img[m] * 0.35 + np.array([230, 30, 30], np.float32) * 0.65
+    lm = lines_mask() & m
+    img[lm] = img[lm] * 0.35 + np.array([30, 120, 230], np.float32) * 0.65
+    return _rgba(img.astype(np.uint8))
+
 </script>
 
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const S = { py:null, img:null, W:0, H:0, items:[], manual:[], font:"Arial", fontWord:"Arial",
-            tool:"select", mode:"preserve", sel:null, worker:null, workerLang:null, analyzed:false };
+            tool:"smart", mode:"preserve", sel:null, worker:null, workerLang:null, analyzed:false };
 const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
 const busy = (on, msg) => { $("busy").style.display = on ? "block" : "none"; if (msg) $("busy").textContent = "⏳ " + msg; };
 const status = (t, cls) => { const s = $("status"); s.textContent = t; s.className = cls || ""; };
@@ -825,7 +926,8 @@ async function loadImageFile(file){
   cv.getContext("2d").drawImage(im, 0, 0, W, H);
   Object.assign(S, { img: cv, W, H, items: [], manual: [], sel: null, analyzed: false, stamp: null, stampRect: null, imgVersion: (S.imgVersion || 0) + 1 });
   drawStampSrc();
-  $("p1empty").style.display = "none"; $("p1grid").style.display = "";
+  $("p1empty").style.display = "none"; $("p1grid").style.display = ""; $("p1tools").style.display = "";
+  S.brush = new Uint8Array(W * H); S.restore = new Uint8Array(W * H); S.brushAny = false; S.restoreAny = false; S.undo = []; S.redo = []; S.brushVer = 0;
   renderTable();
   if (S.py) await analyze();
   updateButtons();
@@ -875,7 +977,8 @@ async function analyze(){
     rgbaToCanvas(py("ink_rgba"), $("cvInk"));
     rgbaToCanvas(py("clean_rgba", p.protect), $("cvClean"));
     S.analyzed = true;
-    if (S.items.length || S.stamp) compose();
+    try{ S.lastInk = JSON.parse(py("box_colors", JSON.stringify([{ x: 0, y: 0, w: S.W, h: S.H }])))[0]; }catch(e){}
+    compose();
   }catch(e){ console.error(e); say("حصل خطأ في فصل الحبر", e.message); }
   busy(false);
 }
@@ -970,19 +1073,26 @@ async function composeNow(){
   const draw = S.items.filter(it => it.show && (rer || changed(it)));
   const out = $("cvOut");
   const ejson = JSON.stringify(erase);
-  if ($("eraseMode").value === "ai" && erase.length){
-    if (S.aiKey !== ejson + $("protect").checked + S.imgVersion){
-      const mask = py("erase_mask_bytes", ejson, $("protect").checked);
+  const brush = S.brushAny ? S.brush : null;
+  if ($("eraseMode").value === "ai" && (erase.length || brush)){
+    if (S.aiKey !== ejson + $("protect").checked + S.imgVersion + "|" + S.brushVer){
+      const mask = py("erase_mask_bytes", ejson, $("protect").checked, brush);
       const tmp = document.createElement("canvas"); tmp.width = S.W; tmp.height = S.H;
       tmp.getContext("2d").drawImage(S.img, 0, 0);
-      try{ await aiInpaint(tmp, mask); S.aiCanvas = tmp; S.aiKey = ejson + $("protect").checked + S.imgVersion; }
+      try{ await aiInpaint(tmp, mask); S.aiCanvas = tmp; S.aiKey = ejson + $("protect").checked + S.imgVersion + "|" + S.brushVer; }
       catch(e){ console.error(e); say("مقدرتش أشغّل الذكاء الاصطناعي", e.message + " — هستخدم نسيج الورق."); $("eraseMode").value = "texture"; return composeNow(); }
     }
     out.width = S.W; out.height = S.H; out.getContext("2d").drawImage(S.aiCanvas, 0, 0);
   } else {
-    rgbaToCanvas(py("erase_boxes_rgba", ejson, $("protect").checked), out);
+    rgbaToCanvas(py("erase_boxes_rgba", ejson, $("protect").checked, brush), out);
   }
   const ctx = out.getContext("2d");
+  if (S.restoreAny){                                     // فرشة «رجّع الأصل»: البكسلات الأصلية بالظبط
+    const od = ctx.getImageData(0, 0, S.W, S.H), sd = S.img.getContext("2d").getImageData(0, 0, S.W, S.H);
+    const r = S.restore, a = od.data, s0 = sd.data;
+    for (let i = 0, n = S.W * S.H; i < n; i++) if (r[i]){ const j = i * 4; a[j] = s0[j]; a[j + 1] = s0[j + 1]; a[j + 2] = s0[j + 2]; }
+    ctx.putImageData(od, 0, 0);
+  }
   for (const it of draw) drawItem(ctx, it, $("fitw").checked);
   drawStamp(ctx);
   drawBoxes(); updateButtons();
@@ -1019,6 +1129,9 @@ $("eraseMode").onchange = compose;
   cv.addEventListener("pointerdown", e => {
     if (!S.analyzed) return;
     const p = pt(e);
+    if (["smart", "eraser", "restore"].includes(S.tool)){
+      pushUndo(); S.painting = true; paintAt(p); cv.setPointerCapture(e.pointerId); return;
+    }
     if (S.tool === "stamp" && S.stamp){
       const st = S.stamp; S.dragStamp = { sx: p.x, sy: p.y, x0: st.x, y0: st.y }; cv.setPointerCapture(e.pointerId); return;
     }
@@ -1029,17 +1142,19 @@ $("eraseMode").onchange = compose;
     start = p; cv.setPointerCapture(e.pointerId);
   });
   cv.addEventListener("pointermove", e => {
+    if (S.painting){ paintAt(pt(e)); return; }
     if (S.dragStamp){ const p = pt(e), d = S.dragStamp; S.stamp.x = Math.round(d.x0 + p.x - d.sx); S.stamp.y = Math.round(d.y0 + p.y - d.sy); syncStampInputs(); compose(); return; }
     if (start) drawBoxes({ ...rect(start, pt(e)), color: S.tool === "erase" ? "#e67e22" : "#1f6fd1" }); });
   cv.addEventListener("pointerup", async e => {
+    if (S.painting){ S.painting = false; S.lastPaint = null; S.brushVer++; compose(); return; }
     if (S.dragStamp){ S.dragStamp = null; return; }
     if (!start) return; const r = rect(start, pt(e)); start = null;
     if (r.w < 4 || r.h < 4){ drawBoxes(); return; }
-    if (S.tool === "erase"){ S.manual.push(r); compose(); return; }
+    if (S.tool === "erase"){ pushUndo(); S.manual.push(r); compose(); return; }
     const text = await ask("اكتب الكلام الجديد:", "");
     if (text === null){ drawBoxes(); return; }
-    const it = { id: null, show: true, text, ...r, size: fitSize(text || "أبجد", r.h), color: "#1d232b", align: AR.test(text) ? "right" : "left", conf: "", orig: null };
-    S.items.push(it); S.sel = it; renderTable(true); compose();
+    const it = { id: null, show: true, text, ...r, size: fitSize(text || "أبجد", r.h), color: S.lastInk || "#1d232b", align: AR.test(text) ? "right" : "left", conf: "", orig: null };
+    pushUndo(); S.items.push(it); S.sel = it; renderTable(true); compose();
   });
 })();
 $("btnClearManual").onclick = () => { S.manual = []; compose(); };
@@ -1088,7 +1203,12 @@ $("btnDocx").onclick = async () => {
   try{
     const erase = S.items.filter(it => it.orig).map(it => ({ x: it.orig.x, y: it.orig.y, w: it.orig.w, h: it.orig.h }))
                   .concat(S.manual.map(m => ({ ...m, manual: true })));
-    const bg = rgbaToCanvas(py("erase_boxes_rgba", JSON.stringify(erase), $("protect").checked), document.createElement("canvas"));
+    const bg = rgbaToCanvas(py("erase_boxes_rgba", JSON.stringify(erase), $("protect").checked, S.brushAny ? S.brush : null), document.createElement("canvas"));
+    if (S.restoreAny){
+      const bx = bg.getContext("2d"), od = bx.getImageData(0, 0, S.W, S.H), sd = S.img.getContext("2d").getImageData(0, 0, S.W, S.H);
+      for (let i = 0, n = S.W * S.H; i < n; i++) if (S.restore[i]){ const j = i * 4; od.data[j] = sd.data[j]; od.data[j + 1] = sd.data[j + 1]; od.data[j + 2] = sd.data[j + 2]; }
+      bx.putImageData(od, 0, 0);
+    }
     const png = await canvasBytes(bg);
     const items = S.items.map(it => ({ id: it.id, show: it.show, text: it.text, x: it.x, y: it.y, w: it.w, h: it.h, size: it.size, color: it.color, align: it.align }));
     const bytes = py("build_docx", png, JSON.stringify(items), S.fontWord, S.W, S.H);
@@ -1134,6 +1254,70 @@ function updateButtons(){
   $("btnOcr").disabled = !ready; $("btnRmbg").disabled = !ready; $("btnDocx").disabled = !(ready && S.items.length);
   $("btnStampLift").disabled = !(ready && S.stampRect); $("btnUpscale").disabled = !S.img;
 }
+// ================================================================ الفرش (استيكة / رجّع الأصل) والرجوع
+$("brushR").oninput = () => { $("v_brushR").textContent = $("brushR").value; };
+function paintAt(p){
+  const R = +$("brushR").value, W = S.W, H = S.H;
+  const val = S.tool === "smart" ? 3 : ($("eraseAll").checked ? 2 : 1);
+  const pts = [p];
+  if (S.lastPaint){                                       // نملا المسافة بين نقطتين عشان الخط يبقى متصل
+    const dx = p.x - S.lastPaint.x, dy = p.y - S.lastPaint.y, steps = Math.ceil(Math.hypot(dx, dy) / Math.max(1, R / 3));
+    for (let k = 1; k < steps; k++) pts.push({ x: S.lastPaint.x + dx * k / steps, y: S.lastPaint.y + dy * k / steps });
+  }
+  S.lastPaint = p;
+  const ctx = $("cvBoxes").getContext("2d");
+  ctx.fillStyle = S.tool === "restore" ? "rgba(31,138,76,.35)" : "rgba(192,57,43,.35)";
+  for (const q of pts){
+    const x0 = Math.max(0, Math.floor(q.x - R)), x1 = Math.min(W - 1, Math.ceil(q.x + R));
+    const y0 = Math.max(0, Math.floor(q.y - R)), y1 = Math.min(H - 1, Math.ceil(q.y + R));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++){
+      if ((x - q.x) ** 2 + (y - q.y) ** 2 > R * R) continue;
+      const i = y * W + x;
+      if (S.tool === "restore"){ S.restore[i] = 1; S.brush[i] = 0; S.restoreAny = true; }
+      else { S.brush[i] = val; S.restore[i] = 0; S.brushAny = true; }
+    }
+    ctx.beginPath(); ctx.arc(q.x, q.y, R, 0, 7); ctx.fill();
+  }
+}
+function snapshot(){
+  return { brush: S.brush.slice(), restore: S.restore.slice(), brushAny: S.brushAny, restoreAny: S.restoreAny,
+           manual: JSON.stringify(S.manual), items: JSON.stringify(S.items) };
+}
+function applySnap(s){
+  S.brush = s.brush; S.restore = s.restore; S.brushAny = s.brushAny; S.restoreAny = s.restoreAny;
+  S.manual = JSON.parse(s.manual); S.items = JSON.parse(s.items); S.sel = null; S.brushVer++;
+  renderTable(); compose();
+}
+function pushUndo(){ if (!S.brush) return; S.undo.push(snapshot()); if (S.undo.length > 25) S.undo.shift(); S.redo = []; }
+$("btnUndo").onclick = () => { if (!S.undo.length) return; S.redo.push(snapshot()); applySnap(S.undo.pop()); };
+$("btnRedo").onclick = () => { if (!S.redo.length) return; S.undo.push(snapshot()); applySnap(S.redo.pop()); };
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || /TEXTAREA|INPUT/.test(document.activeElement.tagName)) return;
+  if (e.key.toLowerCase() === "z"){ e.preventDefault(); (e.shiftKey ? $("btnRedo") : $("btnUndo")).click(); }
+  if (e.key.toLowerCase() === "y"){ e.preventDefault(); $("btnRedo").click(); }
+});
+$("btnResetAll").onclick = () => {
+  if (!S.brush) return; pushUndo();
+  S.brush.fill(0); S.restore.fill(0); S.brushAny = S.restoreAny = false; S.manual = [];
+  S.items = S.items.filter(it => it.orig).map(it => Object.assign(it, JSON.parse(JSON.stringify(it.orig))));
+  S.brushVer++; renderTable(); compose();
+};
+$("btnOverlay").onclick = () => {
+  const cv = $("cvOverlay"); if (!S.analyzed) return;
+  if (cv.style.display === "none"){ rgbaToCanvas(py("mask_overlay_rgba"), cv); cv.style.display = ""; } else cv.style.display = "none";
+};
+$("btnCleanAI").onclick = async () => {
+  if (!S.analyzed) return;
+  const full = new Uint8Array(S.W * S.H).fill(1);       // امسح كل الكلام (الحدود محمية)
+  const box = [{ x: 0, y: 0, w: S.W, h: S.H, manual: true }];
+  const mask = py("erase_mask_bytes", JSON.stringify(box), $("protect").checked, null);
+  const tmp = document.createElement("canvas"); tmp.width = S.W; tmp.height = S.H; tmp.getContext("2d").drawImage(S.img, 0, 0);
+  try{ await aiInpaint(tmp, mask); const c = $("cvClean"); c.width = S.W; c.height = S.H; c.getContext("2d").drawImage(tmp, 0, 0); }
+  catch(e){ say("مقدرتش أشغّل الذكاء الاصطناعي", e.message); }
+  busy(false);
+};
+$("btnGoEdit").onclick = () => { document.querySelector('.tab[data-p="p2"]').click(); };
+
 // ================================================================ موديلات الذكاء الاصطناعي
 const MODEL_HOSTS = ["models/", "https://wailabdelsayed2027-tech.github.io/wael-image-text/models/"];
 const SESS = {};
@@ -1284,6 +1468,7 @@ async function setWorkingImage(cv, factor){
   const c = document.createElement("canvas"); c.width = cv.width; c.height = cv.height; c.getContext("2d").drawImage(cv, 0, 0);
   const o = $("cvOrig"); o.width = c.width; o.height = c.height; o.getContext("2d").drawImage(c, 0, 0);
   S.img = o; S.W = c.width; S.H = c.height; S.imgVersion++; S.aiKey = null;
+  S.brush = new Uint8Array(S.W * S.H); S.restore = new Uint8Array(S.W * S.H); S.brushAny = S.restoreAny = false; S.undo = []; S.redo = []; S.brushVer++;
   if (factor !== 1){
     for (const it of S.items){ for (const k of ["x", "y", "w", "h", "size"]) it[k] = +it[k] * factor;
       if (it.orig) for (const k of ["x", "y", "w", "h", "size"]) it.orig[k] = +it.orig[k] * factor; }
