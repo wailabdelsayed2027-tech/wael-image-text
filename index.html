@@ -154,6 +154,7 @@
           <button class="btn" id="btnLayers">افصل الختم كطبقة تالتة</button>
           <span class="hint" id="layersMsg"></span>
         </div>
+        <label style="display:block;margin:8px 0"><input type="checkbox" id="renewLines"> جدّد السطور المنقّطة والمسطّرة (نقط منتظمة وواضحة على طول الصفحة — للصور الباهتة)</label>
         <p class="hint">لو القلم اللي كاتب بيه نفس لون الختم (أزرق مثلًا): ارسم مستطيل حوالين الختم في تاب ⑤ الأول، والفصل هيبقى جوه المستطيل بس.</p>
       </div>
       <div class="card" id="p1tools" style="display:none;margin-top:12px">
@@ -445,6 +446,10 @@ def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
     hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
     STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
     _detect_dotted(mask | weak, int(stroke))
+    try:
+        _detect_rules(int(stroke), float(contrast))
+    except Exception:
+        STATE.update(rules=[], rband=np.zeros_like(mask), rl=np.zeros_like(mask))
     return int(mask.sum())
 
 
@@ -546,7 +551,7 @@ def _detect_dotted(ink, s):
 
 
 def lines_mask(frac=25):
-    return STATE["hl"] | STATE["vl"] | STATE.get("dl", False)
+    return STATE["hl"] | STATE["vl"] | STATE.get("dl", False) | STATE.get("rl", False)
 
 
 def _rgba(rgb, alpha=None):
@@ -605,15 +610,17 @@ def _erase(erase, grow=None, protect=True, halo=True):
     x0, x1 = max(0, xs.min() - P), min(W, xs.max() + P + 1)
     if (y1 - y0) * (x1 - x0) > 0.8 * H * W:
         return _erase_full(erase, grow, protect)
-    keys = ("img", "bg", "mask", "hl", "vl", "weak", "dper", "dl")
+    keys = ("img", "bg", "mask", "hl", "vl", "weak", "dper", "dl", "rband")
     full = {k: STATE[k] for k in keys}
     try:
         for k in keys:
             STATE[k] = full[k][y0:y1, x0:x1]
+        STATE["_off"] = (int(y0), int(x0))
         part = _erase_full(erase[y0:y1, x0:x1], grow, protect)
         mod_part = STATE.get("_modified")
     finally:
         STATE.update(full)
+        STATE["_off"] = (0, 0)
     out = full["img"].copy()
     out[y0:y1, x0:x1] = part
     mod = np.zeros((H, W), bool); mod[y0:y1, x0:x1] = mod_part
@@ -640,6 +647,11 @@ def _erase_full(erase, grow=None, protect=True):
     s = max(4, int(STATE.get("stroke", 15)))
     steps = [k * s for k in (1, 2, 3, 4, 6, 8, 11, 15, 20, 30)]
     rest = erase.copy()
+    if protect and STATE.get("rules"):
+        oy, ox = STATE.get("_off", (0, 0))
+        tgt = rest & STATE["rband"]
+        drawn = _render_rules(tgt, fill, oy, ox)
+        rest &= ~drawn
     if protect:
         # 1) السطور الأفقية: كمّلها أفقيًا من السطر نفسه
         tgt = erase & hl
@@ -691,7 +703,7 @@ def _erase_full(erase, grow=None, protect=True):
 
 def _text_core():
     """حبر الكلام نفسه (من غير السطور الطويلة)."""
-    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"] | STATE.get("dl", False))
+    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"] | STATE.get("dl", False) | STATE.get("rl", False))
 
 
 def clean_rgba(protect=True):
@@ -1037,17 +1049,30 @@ def mask_overlay_rgba():
 
 
 # ------------------------------------------------------------ الطبقات
-def paper_rgba(protect=True, brush=None):
-    """طبقة الورقة: كل الكلام ممسوح مرة واحدة (الحدود محمية). brush=2 → امسح كمان اللي تحت الفرشة."""
+def paper_rgba(protect=True, brush=None, renew=False):
+    """
+    طبقة الورقة: كل الكلام ممسوح مرة واحدة (الحدود محمية).
+    renew=True → كمان بيعيد رسم السطور المنقّطة/المسطّرة على طول الصفحة من النموذج (نقط منتظمة وواضحة).
+    """
     erase = STATE["mask"].copy()
     if protect:
         erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
     _, b_all = _brush(brush)
     if b_all is not None:
         erase |= b_all
-    out = _erase(erase, protect=protect)
-    STATE["paper_modified"] = STATE.get("_modified", np.zeros_like(erase))
+    force = np.zeros_like(erase)
+    if renew and STATE.get("rules"):
+        force = STATE["rband"] & ~dilate_bin(_text_core() | STATE.get("rtext", False), 1)
+        erase |= force
+    out = _erase(erase, protect=protect, halo=not renew)
+    STATE["paper_modified"] = STATE.get("_modified", np.zeros_like(erase)) | force
+    STATE["force_paper"] = force
     return _rgba(out)
+
+
+def force_mask_bytes():
+    """البكسلات اللي لازم تتاخد من طبقة الورقة دايمًا (السطور المتجددة)."""
+    return STATE.get("force_paper", np.zeros((STATE["H"], STATE["W"]), bool)).astype(np.uint8).tobytes()
 
 
 def layer_masks_bytes():
@@ -1071,6 +1096,192 @@ def paper_mask_bytes(protect=True):
     erase = dilate_bin(erase, max(2, s // 6))
     erase |= STATE["weak"] & dilate_bin(erase, 3) & ~(STATE["hl"] | STATE["vl"])
     return (dilate_bin(erase, max(4, s // 3)).astype(np.uint8) * 255).tobytes()
+
+
+# ------------------------------------------------------------ السطور الباهتة والمكسّرة (نموذج ثابت للسطر)
+def _detect_rules(s, contrast):
+    """
+    يلاقي سطور الكراسة/الفورم (منقّطة أو مسطّرة) حتى لو باهتة ومكسّرة:
+    بيدوّر على الصفوف اللي أغمق شوية على طول الأماكن الفاضية من الكلام (مش لازم تكون متصلة).
+    ولكل سطر بيعمل «نموذج» من النقط السليمة (متوسط عشرات النقط) بالإيقاع الحقيقي حتى لو مش رقم صحيح،
+    فلما الكلام اللي فوقه يتمسح، النقط اللي تحته بتترسم من النموذج في مكانها بالظبط.
+    """
+    img, bg, dark, mask = STATE["img"], STATE["bg"], STATE["dark"], STATE["mask"]
+    H, W = dark.shape
+    s = max(3, min(s, max(4, H // 45)))                         # الصور الصغيرة: مقاييس أصغر
+    vr = runs_mask(mask, max(4, int(0.6 * s)), 0)              # حروف الكلام (ليها طول رأسي)
+    textcol = dilate_bin(vr, max(2, s // 2))
+    D = np.where(textcol, np.nan, dark.astype(np.float32))
+    with np.errstate(all="ignore"):
+        prof = np.nan_to_num(np.nanmean(D, 1))
+    r = max(3, s)
+    pad = np.pad(prof, r, mode="edge")
+    loc = np.array([np.median(pad[i:i + 2 * r + 1]) for i in range(H)])
+    peak = prof - loc
+    thr = max(1.0, 0.06 * float(contrast))
+    seg = max(16, W // 24)
+    cand = []
+    for y in range(1, H - 1):
+        if not (peak[y] > thr and peak[y] >= peak[y - 1] and peak[y] >= peak[y + 1]):
+            continue
+        ys, free = [], 0
+        for x0 in range(0, W - seg + 1, seg):
+            cols = ~textcol[max(0, y - r):y + r + 1, x0:x0 + seg].any(0)
+            if cols.sum() < seg * 0.4:
+                ys.append(np.nan); continue
+            free += 1
+            blk = dark[max(0, y - r):y + r + 1, x0:x0 + seg][:, cols].astype(np.float32).mean(1)
+            k = int(np.argmax(blk))
+            ys.append(max(0, y - r) + k if blk[k] - np.median(blk) > thr * 0.7 and abs(max(0, y - r) + k - y) <= 2 else np.nan)
+        ys = np.array(ys, np.float32); good = ~np.isnan(ys)
+        if free >= 4 and good.sum() >= 0.65 * free:
+            xs = (np.arange(len(ys)) * seg + seg / 2)[good]
+            coef = np.polyfit(xs, ys[good], 1) if good.sum() >= 2 else (0.0, float(y))
+            cand.append((float(peak[y]), y, coef))
+    cand.sort(key=lambda c: -c[0])
+    rules = []
+    for pk, y, coef in cand:                                     # شيل التكرار (سطرين جنب بعض)
+        if any(abs(y - R["y0"]) < max(4, 0.8 * s) for R in rules):
+            continue
+        yc = (coef[0] * np.arange(W) + coef[1]).astype(np.float32)
+        rules.append({"yc": yc, "y0": int(y)})
+    # لكل سطر: سُمكه، الإيقاع، والنموذج
+    for R in rules:
+        yc = R["yc"]
+        hh = 1
+        for h_ in range(1, max(2, s // 2) + 1):
+            rows = np.clip(np.round(yc)[None, :] + np.array([[-h_], [h_]]), 0, H - 1).astype(int)
+            v = dark[rows, np.arange(W)[None, :]].astype(np.float32)
+            v = v[:, ~textcol[np.clip(np.round(yc).astype(int), 0, H - 1), np.arange(W)]]
+            if v.size and float(np.mean(v)) > thr * 0.6:
+                hh = h_ + 0
+            else:
+                break
+        hh = min(hh + 1, max(2, s // 2))
+        R["hh"] = hh
+        cx = np.arange(W)
+        yi = np.round(yc).astype(int)
+        okc = ~textcol[np.clip(yi, 0, H - 1), cx]
+        for d_ in range(-hh, hh + 1):
+            okc &= ~textcol[np.clip(yi + d_, 0, H - 1), cx]
+        sig = np.zeros(W, np.float32)
+        for d_ in range(-hh, hh + 1):
+            sig += dark[np.clip(yi + d_, 0, H - 1), cx]
+        R["ok"] = okc
+        sg = np.where(okc, sig - sig[okc].mean() if okc.any() else 0, 0)
+        cs = []
+        for lag in range(1, min(60, W // 6)):
+            a, b = sg[:-lag], sg[lag:]; m = okc[:-lag] & okc[lag:]
+            cs.append(float((a * b)[m].mean() / (np.sqrt((a[m] ** 2).mean() * (b[m] ** 2).mean()) + 1e-6)) if m.sum() >= 40 else 0.0)
+        cs = np.array(cs); best, Pi = 0.0, 0
+        v = int(np.argmax(np.diff(cs) > 0)) if (np.diff(cs) > 0).any() else len(cs) - 1   # أول قاع
+        if v + 1 < len(cs):
+            j = v + int(np.argmax(cs[v:]))
+            best, Pi = float(cs[j]), j + 1
+            for dv in range(10, 1, -1):                              # الإيقاع الأساسي مش مضاعفه
+                q = Pi / dv
+                if q >= 3 and cs[int(round(q)) - 1] >= 0.55 * best:
+                    Pi = int(round(q)); best = float(cs[Pi - 1]); break
+        P = 0.0
+        if Pi and best > 0.25:
+            # الإيقاع الحقيقي (بكسور) بأعلى وضوح للنقط لما نطبّقها فوق بعض
+            bestv = -1
+            for Pc in np.arange(max(2.5, Pi - 0.8), Pi + 0.8, 0.02):
+                ph = (cx[okc] % Pc) / Pc
+                nb = max(6, int(Pi * 2))
+                bins = np.minimum((ph * nb).astype(int), nb - 1)
+                cnt = np.bincount(bins, minlength=nb)
+                if (cnt == 0).any():
+                    continue
+                mv = np.bincount(bins, weights=sig[okc], minlength=nb) / cnt
+                v_ = float(mv.var())
+                if v_ > bestv:
+                    bestv, P = v_, float(Pc)
+        if P:                                                    # لو مفيش إيقاع واضح = سطر متصل (مش منقّط)
+            nb_ = max(6, int(P * 2)); ph = (cx[okc] % P) / P
+            bins_ = np.minimum((ph * nb_).astype(int), nb_ - 1); cnt = np.bincount(bins_, minlength=nb_)
+            mv = np.bincount(bins_, weights=sig[okc], minlength=nb_) / np.maximum(cnt, 1)
+            if float(mv.var()) < 0.2 * float(sig[okc].var() + 1e-6) or P < 3.5:
+                P = 0.0
+        R["P"] = P
+        R["yi"] = yi
+    # كل السطور في نفس الورقة غالبًا ليها نفس الإيقاع: السطر اللي معظمه مغطّي بالكلام ياخد إيقاع السطور السليمة
+    good = [R["P"] for R in rules if R["P"] and R["ok"].sum() >= 0.3 * W]
+    dotted_page = len(good) >= max(1, len([R for R in rules if R["ok"].sum() >= 0.3 * W]) // 2)
+    if good:
+        Pg = float(np.median(good))
+        for R in rules:
+            if (R["ok"].sum() < 0.35 * W or abs(R["P"] - Pg) > 0.025 * Pg) and (R["P"] or dotted_page):
+                R["P"] = Pg
+    resid = img.astype(np.float32) - bg.astype(np.float32)
+    cx = np.arange(W)
+    for R in rules:
+        P, hh, yi, okc = R["P"], R["hh"], R["yi"], R["ok"]
+        # النموذج: لكل صف في السطر ولكل مرحلة من الإيقاع → شكل النقطة السليمة (الصورة − لون الورقة)
+        nb = max(8, int(round(P * 3))) if P else 1
+        R["nb"] = nb
+        T = np.zeros((2 * hh + 1, nb, 3), np.float32)
+        xs_ok = cx[okc]
+        bins = np.minimum(((xs_ok % P) / P * nb).astype(int), nb - 1) if P else np.zeros(len(xs_ok), int)
+        for k, d_ in enumerate(range(-hh, hh + 1)):
+            vals = resid[np.clip(yi[okc] + d_, 0, H - 1), xs_ok]
+            for c in range(3):
+                for b_ in range(nb):
+                    sel = vals[bins == b_, c]
+                    T[k, b_, c] = float(np.percentile(sel, 30)) if sel.size else 0.0
+        if P and len(xs_ok) > 20:
+            g_ = resid[np.clip(yi[okc], 0, H - 1), xs_ok].mean(1)
+            win = max(3, int(round(P)))
+            mins = [g_[i:i + win].min() for i in range(0, len(g_) - win, win)]
+            depth = float(np.median(mins)) if mins else float(T.min())
+            T = np.maximum(T, 1.15 * depth)
+        R["T"] = T
+    STATE["rules"] = rules
+    band = np.zeros((H, W), bool)
+    for R in rules:
+        yi = np.round(R["yc"]).astype(int)
+        for d_ in range(-R["hh"], R["hh"] + 1):
+            band[np.clip(yi + d_, 0, H - 1), np.arange(W)] = True
+    STATE["rband"] = band
+    STATE["rules"] = rules
+    # الحبر جوه السطر اللي أغمق بوضوح من النقطة العادية = حرف من الكلام (مش نقطة)
+    exp = np.zeros((H, W, 3), np.int16)
+    _render_rules(band.copy(), exp)
+    eg = exp.mean(-1).astype(np.float32)
+    rg = (img.astype(np.float32) - bg.astype(np.float32)).mean(-1)
+    depth = min([float(R["T"].mean(-1).min()) for R in rules] or [-20.0])
+    textlike = band & (rg < eg - max(12.0, 0.35 * abs(depth)))
+    STATE["rtext"] = textlike
+    ink = mask | STATE["weak"]
+    STATE["rl"] = ink & band & ~dilate_bin(vr, 1) & ~dilate_bin(textlike, 1)   # نقط السطر نفسها (مش الكلام)
+
+
+def _render_rules(target, fill, offy=0, offx=0):
+    """يرسم السطور من النموذج في البكسلات المطلوبة (target) ويرجّع اللي اترسم."""
+    done = np.zeros_like(target)
+    if not STATE.get("rules"):
+        return done
+    h, w = target.shape
+    ys, xs = np.where(target)
+    if not len(ys):
+        return done
+    Y, X = ys + offy, xs + offx
+    for R in STATE["rules"]:
+        yc = R["yc"][np.clip(X, 0, len(R["yc"]) - 1)]
+        d = np.round(Y - yc).astype(int)
+        sel = (np.abs(d) <= R["hh"]) & ~done[ys, xs]
+        if not sel.any():
+            continue
+        k = d[sel] + R["hh"]
+        if R["P"]:
+            ph = (X[sel] % R["P"]) / R["P"] * R["nb"]
+            b0 = np.floor(ph).astype(int) % R["nb"]; b1 = (b0 + 1) % R["nb"]; f = (ph - np.floor(ph))[:, None]
+            val = R["T"][k, b0] * (1 - f) + R["T"][k, b1] * f
+        else:
+            val = R["T"][k, 0]
+        fill[ys[sel], xs[sel]] = val.astype(fill.dtype)
+        done[ys[sel], xs[sel]] = True
+    return done
 
 </script>
 
@@ -1325,7 +1536,8 @@ async function composeNow(){
 // ---------------- الطبقتين: الورقة (بتتعمل مرة واحدة) + الكلام فوقها
 async function ensurePaper(){
   const ai = $("eraseMode").value === "ai";
-  const key = [S.imgVersion, $("protect").checked, ai, S.brush2Ver || 0, S.paramsVer || 0].join("|");
+  const renew = $("renewLines").checked;
+  const key = [S.imgVersion, $("protect").checked, ai, S.brush2Ver || 0, S.paramsVer || 0, renew].join("|");
   if (S.paperKey === key && S.paper) return true;
   busy(true, "بعمل طبقة الورقة…"); await tick();
   try{
@@ -1338,9 +1550,11 @@ async function ensurePaper(){
       try{ await aiInpaint(pc, mask); }
       catch(e){ busy(false); await say("مقدرتش أشغّل الذكاء الاصطناعي", e.message + " — هستخدم نسيج الورق."); $("eraseMode").value = "texture"; return ensurePaper(); }
       S.mod = new Uint8Array(mask.length); for (let i = 0; i < mask.length; i++) S.mod[i] = mask[i] ? 1 : 0;
+      S.force = new Uint8Array(mask.length);
     } else {
-      rgbaToCanvas(py("paper_rgba", $("protect").checked, two), pc);
+      rgbaToCanvas(py("paper_rgba", $("protect").checked, two, renew), pc);
       S.mod = py("layer_masks_bytes").slice(0, S.W * S.H);
+      S.force = py("force_mask_bytes");
     }
     S.core = py("core_mask_bytes");
     S.paper = pc; S.paperKey = key; S.paperHash = canvasHash(pc);
@@ -1440,7 +1654,8 @@ function keepMask(){
 }
 
 function buildBase(view){
-  const W = S.W, H = S.H, K = keepMask(), mod = S.mod, R = S.restore;
+  const W = S.W, H = S.H, K = keepMask(), mod = S.mod, R = S.restore, F = S.force || new Uint8Array(W * H);
+  if (S.force) for (let i = 0; i < K.length; i++) if (F[i]) K[i] = 0;   // السطور المتجددة دايمًا من طبقة الورقة
   const pd = S.paper.getContext("2d").getImageData(0, 0, W, H), sd = S.img.getContext("2d").getImageData(0, 0, W, H);
   const p = pd.data, s0 = sd.data;
   const v1 = $("vis1").checked, v2 = $("vis2").checked;
@@ -1488,6 +1703,7 @@ document.querySelectorAll("#mode button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#mode button").forEach(x => x.classList.remove("on")); b.classList.add("on"); S.mode = b.dataset.m; compose(); });
 $("fitw").onchange = compose;
 $("eraseMode").onchange = compose;
+$("renewLines").onchange = compose;
 ["vis1","vis2","vis3"].forEach(id => $(id).onchange = compose);
 document.querySelectorAll('input[name="active"]').forEach(r => r.onchange = () => { S.active = r.value; });
 document.querySelectorAll("#view button").forEach(b => b.onclick = () => {
