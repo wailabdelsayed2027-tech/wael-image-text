@@ -19,8 +19,9 @@
   header small{color:var(--gold2);display:block;font-size:12px}
   #status{margin-inline-start:auto;font-size:13px;background:#ffffff14;padding:6px 10px;border-radius:8px}
   #status.ok{color:#9be3b5} #status.err{color:#ffb4a8}
-  .wrap{display:grid;grid-template-columns:290px 1fr;gap:16px;padding:16px;max-width:1600px;margin:auto}
-  @media(max-width:900px){.wrap{grid-template-columns:1fr}}
+  .wrap{display:grid;grid-template-columns:290px minmax(0,1fr);gap:16px;padding:16px;max-width:1600px;margin:auto}
+  @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr);padding:10px;gap:10px}}
+  main,aside,figure,.card{min-width:0}
   aside,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
   aside h3{margin:6px 0 10px;font-size:15px;color:var(--gold)}
   aside label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
@@ -37,9 +38,9 @@
   .tab{padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:600}
   .tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
   .pane{display:none}.pane.on{display:block}
-  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  @media(max-width:1100px){.grid3,.grid2{grid-template-columns:1fr}}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  @media(max-width:1100px){.grid3,.grid2{grid-template-columns:minmax(0,1fr)}}
   figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
   figcaption{font-size:13px;color:var(--muted);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px}
   canvas{max-width:100%;height:auto;display:block;border-radius:6px}
@@ -50,7 +51,7 @@
   th,td{border-bottom:1px solid var(--line);padding:4px;vertical-align:top}
   th{background:#faf8f3;color:var(--muted);font-weight:600;position:sticky;top:0}
   td input[type=number]{width:62px}
-  td textarea{min-width:200px;height:34px;resize:vertical;unicode-bidi:plaintext}
+  td textarea{min-width:160px;height:34px;resize:vertical;unicode-bidi:plaintext}
   tr.sel{background:#fff6dd}
   tr.hidden-row td{opacity:.5}
   .tablebox{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
@@ -60,6 +61,12 @@
   .seg button.on{background:var(--gold);color:#fff}
   .empty{padding:40px;text-align:center;color:var(--muted)}
   .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:6px 3px;vertical-align:middle}
+  #dlg{position:fixed;inset:0;background:#0007;display:none;place-items:center;z-index:20;padding:16px}
+  #dlg.on{display:grid}
+  #dlg .box{background:#fff;border-radius:12px;padding:16px;width:min(520px,100%);box-shadow:0 10px 40px #0004}
+  #dlg textarea{min-height:80px;margin:10px 0;unicode-bidi:plaintext}
+  #errbar{display:none;background:#fdecea;color:#8a1c12;border-bottom:1px solid #f3b5ad;padding:10px 16px;font-size:14px;line-height:1.7}
+  #errbar.on{display:block}
   #busy{position:fixed;inset:auto 16px 16px auto;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;display:none;z-index:9}
 </style>
 </head>
@@ -70,6 +77,7 @@
   <div id="status">⏳ جاري تحميل بايثون…</div>
 </header>
 
+<div id="errbar"></div>
 <div class="wrap">
   <aside>
     <h3>① الصورة والخط</h3>
@@ -213,6 +221,8 @@
   </main>
 </div>
 <div id="busy">⏳ لحظة…</div>
+<div id="dlg"><div class="box"><b id="dlgTitle"></b><div id="dlgMsg" class="hint"></div><textarea id="dlgText" dir="auto"></textarea>
+<div class="row" style="justify-content:flex-start"><button class="btn primary" id="dlgOk">تمام</button><button class="btn" id="dlgCancel">إلغاء</button></div></div></div>
 
 <script type="text/x-python" id="pycode">
 # -*- coding: utf-8 -*-
@@ -736,9 +746,29 @@ const S = { py:null, img:null, W:0, H:0, items:[], manual:[], font:"Arial", font
 const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
 const busy = (on, msg) => { $("busy").style.display = on ? "block" : "none"; if (msg) $("busy").textContent = "⏳ " + msg; };
 const status = (t, cls) => { const s = $("status"); s.textContent = t; s.className = cls || ""; };
+// نوافذ جوه الصفحة (alert/prompt بيتقفلوا في المعاينات والصفحات المحمية)
+function dialog(title, msg, withText, def){
+  return new Promise(res => {
+    $("dlgTitle").textContent = title; $("dlgMsg").textContent = msg || "";
+    $("dlgText").style.display = withText ? "" : "none"; $("dlgText").value = def || "";
+    $("dlgCancel").style.display = withText ? "" : "none";
+    $("dlg").classList.add("on"); if (withText) setTimeout(() => $("dlgText").focus(), 50);
+    const done = v => { $("dlg").classList.remove("on"); $("dlgOk").onclick = $("dlgCancel").onclick = null; res(v); };
+    $("dlgOk").onclick = () => done(withText ? $("dlgText").value : true);
+    $("dlgCancel").onclick = () => done(null);
+  });
+}
+const say = (t, m) => dialog(t, m, false);
+const ask = (t, def) => dialog(t, "", true, def);
+function showErr(html){ const b = $("errbar"); b.innerHTML = html; b.classList.add("on"); }
+window.addEventListener("error", e => showErr("❌ حصل خطأ: " + String(e.message || e).replace(/</g, "&lt;")));
+window.addEventListener("unhandledrejection", e => showErr("❌ حصل خطأ: " + String((e.reason && e.reason.message) || e.reason).replace(/</g, "&lt;")));
+const PAGES_URL = "https://wailabdelsayed2027-tech.github.io/wael-image-text/";
+if (window.self !== window.top) showErr("ℹ️ البرنامج مفتوح جوه معاينة. المعاينة ممكن تقفل تحميل بايثون وتحميل الملفات. لو حاجة ما اشتغلتش، افتحه من المتصفح (Chrome) أو من الرابط: <a href='" + PAGES_URL + "' target='_blank'>" + PAGES_URL + "</a>");
 
 // ------------------------------------------------------------ بايثون
 async function initPython(){
+  if (typeof loadPyodide === "undefined"){ pyFailed(new Error("ملف Pyodide اتمنع أو ما وصلش")); return; }
   try{
     S.py = await loadPyodide();
     status("⏳ تحميل numpy…");
@@ -747,8 +777,14 @@ async function initPython(){
     status("✅ بايثون جاهز", "ok");
     if (S.img) await analyze();
     updateButtons();
-  }catch(e){ console.error(e); status("❌ مقدرتش أحمّل بايثون — اتأكد من النت أول مرة", "err"); }
+  }catch(e){ console.error(e); pyFailed(e); }
 }
+function pyFailed(e){
+  status("❌ بايثون ما اتحمّلش", "err");
+  showErr("❌ بايثون ما اتحمّلش" + (e ? " (" + String(e.message || e).replace(/</g, "&lt;") + ")" : "") +
+    ". اتأكد إن النت شغال أول مرة، وافتح الملف في Chrome أو Edge (مش جوه معاينة التطبيق)، أو من الرابط: <a href='" + PAGES_URL + "' target='_blank'>" + PAGES_URL + "</a>");
+}
+setTimeout(() => { if (!S.py) showErr("⏳ تحميل بايثون واخد وقت… لو فضل كده، النت ضعيف أو الصفحة مفتوحة جوه معاينة بتقفل التحميل. افتحها من Chrome أو من الرابط: <a href='" + PAGES_URL + "' target='_blank'>" + PAGES_URL + "</a>"); }, 45000);
 function py(name, ...args){
   const f = S.py.globals.get(name);
   const r = f(...args); f.destroy();
@@ -840,7 +876,7 @@ async function analyze(){
     rgbaToCanvas(py("clean_rgba", p.protect), $("cvClean"));
     S.analyzed = true;
     if (S.items.length || S.stamp) compose();
-  }catch(e){ console.error(e); alert("حصل خطأ في فصل الحبر: " + e.message); }
+  }catch(e){ console.error(e); say("حصل خطأ في فصل الحبر", e.message); }
   busy(false);
 }
 
@@ -940,7 +976,7 @@ async function composeNow(){
       const tmp = document.createElement("canvas"); tmp.width = S.W; tmp.height = S.H;
       tmp.getContext("2d").drawImage(S.img, 0, 0);
       try{ await aiInpaint(tmp, mask); S.aiCanvas = tmp; S.aiKey = ejson + $("protect").checked + S.imgVersion; }
-      catch(e){ console.error(e); alert("مقدرتش أشغّل الذكاء الاصطناعي: " + e.message + "\nهستخدم نسيج الورق."); $("eraseMode").value = "texture"; return composeNow(); }
+      catch(e){ console.error(e); say("مقدرتش أشغّل الذكاء الاصطناعي", e.message + " — هستخدم نسيج الورق."); $("eraseMode").value = "texture"; return composeNow(); }
     }
     out.width = S.W; out.height = S.H; out.getContext("2d").drawImage(S.aiCanvas, 0, 0);
   } else {
@@ -995,12 +1031,12 @@ $("eraseMode").onchange = compose;
   cv.addEventListener("pointermove", e => {
     if (S.dragStamp){ const p = pt(e), d = S.dragStamp; S.stamp.x = Math.round(d.x0 + p.x - d.sx); S.stamp.y = Math.round(d.y0 + p.y - d.sy); syncStampInputs(); compose(); return; }
     if (start) drawBoxes({ ...rect(start, pt(e)), color: S.tool === "erase" ? "#e67e22" : "#1f6fd1" }); });
-  cv.addEventListener("pointerup", e => {
+  cv.addEventListener("pointerup", async e => {
     if (S.dragStamp){ S.dragStamp = null; return; }
     if (!start) return; const r = rect(start, pt(e)); start = null;
     if (r.w < 4 || r.h < 4){ drawBoxes(); return; }
     if (S.tool === "erase"){ S.manual.push(r); compose(); return; }
-    const text = prompt("اكتب الكلام الجديد:", "") ;
+    const text = await ask("اكتب الكلام الجديد:", "");
     if (text === null){ drawBoxes(); return; }
     const it = { id: null, show: true, text, ...r, size: fitSize(text || "أبجد", r.h), color: "#1d232b", align: AR.test(text) ? "right" : "left", conf: "", orig: null };
     S.items.push(it); S.sel = it; renderTable(true); compose();
@@ -1057,7 +1093,7 @@ $("btnDocx").onclick = async () => {
     const items = S.items.map(it => ({ id: it.id, show: it.show, text: it.text, x: it.x, y: it.y, w: it.w, h: it.h, size: it.size, color: it.color, align: it.align }));
     const bytes = py("build_docx", png, JSON.stringify(items), S.fontWord, S.W, S.H);
     download(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), "wael_editable.docx");
-  }catch(e){ console.error(e); alert("خطأ في تجهيز الوورد: " + e.message); }
+  }catch(e){ console.error(e); say("خطأ في تجهيز الوورد", e.message); }
   busy(false);
 };
 $("fDocx").onchange = async e => {
