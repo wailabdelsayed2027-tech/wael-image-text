@@ -128,8 +128,9 @@ def estimate_background(img, stroke=15):
     s = 4 if min(H, W) > 800 else 2
     small = downscale(img, s)
     r = max(1, stroke // s)
-    bg = np.stack([max_filter(small[..., c], r) for c in range(3)], -1)
-    bg = np.stack([box_mean(bg[..., c], r) for c in range(3)], -1).astype(np.float32)
+    # إغلاق مورفولوجي (تكبير الفاتح ثم الغامق): بيشيل الحبر من غير ما يفتّح لون الورقة
+    bg = np.stack([-max_filter(-max_filter(small[..., c], r), r) for c in range(3)], -1)
+    bg = np.stack([box_mean(bg[..., c], max(1, r // 2)) for c in range(3)], -1).astype(np.float32)
     return np.clip(upscale(bg, H, W), 0, 255).astype(np.uint8)
 
 
@@ -220,10 +221,13 @@ def _erase(erase, grow=None, protect=True):
         for k in keys:
             STATE[k] = full[k][y0:y1, x0:x1]
         part = _erase_full(erase[y0:y1, x0:x1], grow, protect)
+        mod_part = STATE.get("_modified")
     finally:
         STATE.update(full)
     out = full["img"].copy()
     out[y0:y1, x0:x1] = part
+    mod = np.zeros((H, W), bool); mod[y0:y1, x0:x1] = mod_part
+    STATE["_modified"] = mod
     return out
 
 
@@ -256,18 +260,31 @@ def _erase_full(erase, grow=None, protect=True):
         left = _borrow(tgt, vl & ~erase, resid, fill, [o for d in steps for o in ((d, 0), (-d, 0))])
         rest &= ~(tgt & ~left)
     # 3) باقي المكان: حُبيبات ورق من مكان نضيف (مش حبر ومش سطر)
-    bad = erase | dilate_bin(mask, 2) | dilate_bin(hl | vl, 1)
+    bad = erase | dilate_bin(mask, max(3, s // 2)) | dilate_bin(hl | vl, 1)   # بعيد عن الحروف (ألوان الضغط حواليها)
     offs = []
     for d in steps[:8]:
         offs += [(-d, 0), (d, 0), (0, d), (0, -d), (-d, d), (d, -d)]
     left = _borrow(rest, ~bad, resid, fill, offs)
     if left.any():
         fill[left] = np.random.default_rng(0).normal(0, 2.0, (int(left.sum()), 3)).astype(np.int16)
-    patched = np.clip(bg.astype(np.int16) + fill, 0, 255).astype(np.uint8)
+    patched = np.clip(bg.astype(np.int16) + fill, 0, 255).astype(np.float32)
+    # مطابقة الإضاءة واللون مع الورقة اللي حوالين المسح عشان مكان المسح ما يبانش
+    ring = dilate_bin(erase, max(3, s // 3)) & ~erase & ~dilate_bin(mask, 1)
+    R = max(6, s)
+    rw = box_mean(ring.astype(np.float32), R)
+    ew = box_mean(erase.astype(np.float32), R)
+    ok = (rw > 0.02) & (ew > 0.02)
+    for c in range(3):
+        mr = box_mean(img[..., c].astype(np.float32) * ring, R) / np.maximum(rw, 1e-6)
+        mf = box_mean(patched[..., c] * erase, R) / np.maximum(ew, 1e-6)
+        corr = np.where(ok, mr - mf, 0)
+        patched[..., c] = np.where(erase, patched[..., c] + corr, patched[..., c])
+    patched = np.clip(patched, 0, 255)
     soft = box_mean(erase.astype(np.float32), 1)[..., None]
     out = (patched * soft + img * (1 - soft) + 0.5).astype(np.uint8)
     keep = ~dilate_bin(erase, 1)
     out[keep] = img[keep]
+    STATE["_modified"] = ~keep
     return out
 
 
@@ -593,3 +610,40 @@ def mask_overlay_rgba():
     lm = lines_mask() & m
     img[lm] = img[lm] * 0.35 + np.array([30, 120, 230], np.float32) * 0.65
     return _rgba(img.astype(np.uint8))
+
+
+# ------------------------------------------------------------ الطبقات
+def paper_rgba(protect=True, brush=None):
+    """طبقة الورقة: كل الكلام ممسوح مرة واحدة (الحدود محمية). brush=2 → امسح كمان اللي تحت الفرشة."""
+    erase = STATE["mask"].copy()
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    _, b_all = _brush(brush)
+    if b_all is not None:
+        erase |= b_all
+    out = _erase(erase, protect=protect)
+    STATE["paper_modified"] = STATE.get("_modified", np.zeros_like(erase))
+    return _rgba(out)
+
+
+def layer_masks_bytes():
+    """[المنطقة اللي اتغيرت في الورقة] + [حبر الكلام نفسه للاستيكة الذكية] — كل واحد W×H."""
+    mod = STATE["paper_modified"].astype(np.uint8)
+    core = dilate_bin(_text_core(), 1).astype(np.uint8)
+    return np.concatenate([mod.ravel(), core.ravel()]).tobytes()
+
+
+def core_mask_bytes():
+    """حبر الكلام نفسه (من غير السطور) — للاستيكة الذكية في المتصفح."""
+    return dilate_bin(_text_core(), 1).astype(np.uint8).tobytes()
+
+
+def paper_mask_bytes(protect=True):
+    """المنطقة اللي هتتمسح في طبقة الورقة (للذكاء الاصطناعي)."""
+    erase = STATE["mask"].copy()
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    s = max(4, int(STATE.get("stroke", 15)))
+    erase = dilate_bin(erase, max(2, s // 6))
+    erase |= STATE["weak"] & dilate_bin(erase, 3) & ~(STATE["hl"] | STATE["vl"])
+    return (dilate_bin(erase, max(4, s // 3)).astype(np.uint8) * 255).tobytes()
