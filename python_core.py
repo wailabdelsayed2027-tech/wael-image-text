@@ -758,7 +758,7 @@ def mask_overlay_rgba():
 
 
 # ------------------------------------------------------------ الطبقات
-def paper_rgba(protect=True, brush=None, renew=False):
+def paper_rgba(protect=True, brush=None, renew=False, repairs="[]"):
     """
     طبقة الورقة: كل الكلام ممسوح مرة واحدة (الحدود محمية).
     renew=True → كمان بيعيد رسم السطور المنقّطة/المسطّرة على طول الصفحة من النموذج (نقط منتظمة وواضحة).
@@ -770,10 +770,20 @@ def paper_rgba(protect=True, brush=None, renew=False):
     if b_all is not None:
         erase |= b_all
     force = np.zeros_like(erase)
+    keep_text = ~dilate_bin(_text_core() | STATE.get("rtext", False), 1) if STATE.get("rules") else None
     if renew and STATE.get("rules"):
-        force = STATE["rband"] & ~dilate_bin(_text_core() | STATE.get("rtext", False), 1)
+        force = STATE["rband"] & keep_text
+    try:
+        rects = json.loads(repairs) if isinstance(repairs, str) else []
+    except Exception:
+        rects = []
+    if rects and STATE.get("rules"):
+        # «إصلاح النقط»: جوه المستطيل، السطر بيترسم من النموذج (النقط في مكانها وبنفس الإيقاع)
+        rm = boxes_mask(rects, pad=0)
+        force |= STATE["rband"] & rm & keep_text
+    if force.any():
         erase |= force
-    out = _erase(erase, protect=protect, halo=not renew)
+    out = _erase(erase, protect=protect, halo=not (renew or rects))
     STATE["paper_modified"] = STATE.get("_modified", np.zeros_like(erase)) | force
     STATE["force_paper"] = force
     return _rgba(out)
@@ -991,3 +1001,14 @@ def _render_rules(target, fill, offy=0, offx=0):
         fill[ys[sel], xs[sel]] = val.astype(fill.dtype)
         done[ys[sel], xs[sel]] = True
     return done
+
+
+
+def rules_json():
+    """السطور اللي اتعرفت (للصفحة): الميل، المكان، السُمك، والمسافة بين النقط."""
+    out = []
+    for R in STATE.get("rules", []):
+        yc = R["yc"]; n = len(yc)
+        a = float((yc[-1] - yc[0]) / max(1, n - 1)); b = float(yc[0])
+        out.append({"a": a, "b": b, "hh": int(R["hh"]), "P": float(R["P"])})
+    return json.dumps(out)

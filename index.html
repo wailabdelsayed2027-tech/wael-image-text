@@ -196,7 +196,7 @@
         </div>
         <div class="row">
           <span class="hint">الأدوات في الشريط اللي جنب الصورة ⬅</span>
-          <div class="seg" id="tool" style="display:none"><button data-t="smart" class="on">🧽 استيكة ذكية</button><button data-t="eraser">استيكة</button><button data-t="restore">↩️ رجّع الأصل</button><button data-t="add">➕ إضافة نص</button><button data-t="erase">▭ مسح مستطيل</button><button data-t="select">تحديد سطر</button><button data-t="stamp">🔵 تحريك الختم</button><button data-t="marquee">تحديد</button></div>
+          <div class="seg" id="tool" style="display:none"><button data-t="smart" class="on">🧽 استيكة ذكية</button><button data-t="eraser">استيكة</button><button data-t="restore">↩️ رجّع الأصل</button><button data-t="add">➕ إضافة نص</button><button data-t="erase">▭ مسح مستطيل</button><button data-t="select">تحديد سطر</button><button data-t="stamp">🔵 تحريك الختم</button><button data-t="marquee">تحديد</button><button data-t="repair">إصلاح</button></div>
           <span class="hint">طريقة الرسم:</span>
           <div class="seg" id="mode"><button data-m="preserve" class="on">حافظ على الأصل (خط إيد)</button><button data-m="rerender">اكتب الكل من جديد (مطبوع)</button></div>
           <label><input type="checkbox" id="fitw" checked> صغّر الكلام لو أعرض من المربع</label>
@@ -206,7 +206,7 @@
           <button class="btn" id="btnCopy" title="Ctrl+C">نسخ</button><button class="btn" id="btnCut" title="Ctrl+X">قص</button>
           <button class="btn" id="btnPaste" title="Ctrl+V">لصق</button><button class="btn" id="btnDelSel" title="Delete">حذف المحدد</button>
           <label>نوع اللصق</label><select id="pasteMode" style="width:auto"><option value="ink">الحبر بس (للكلام)</option><option value="full">المنطقة كلها (للسطور)</option></select>
-          <span class="hint" id="clipMsg">اختار أداة التحديد ⬚ وارسم مستطيل على السطر</span>
+          <span class="hint" id="clipMsg">🩹 أسهل حاجة للنقط: أداة «إصلاح النقط» (أول أيقونة) — ارسم مستطيل على الحتة البايظة بس</span>
         </div>
         <div class="row">
           <label>حجم الفرشة</label><input type="range" id="brushR" min="4" max="150" value="22" style="width:160px"><span class="val" id="v_brushR" style="float:none">22</span>
@@ -217,7 +217,7 @@
         <p class="hint" style="margin:4px 0 0">🧽 الاستيكة الذكية: عدّي على الكلمة مرة واحدة تتمسح كلها والورقة تفضل زي ما هي. · استيكة: بتمسح الحبر تحت الفرشة بس. · ↩️ رجّع الأصل: عدّي على أي حتة ترجع زي الصورة الأصلية بالظبط. · القراءة (اقرا النص) اختيارية — للتعديل في كلام موجود.</p>
       </div>
       <div class="editor">
-        <div class="toolbar" id="toolbar"><button class="tb" data-t="marquee" title="تحديد — نسخ / قص / لصق (M)"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="13" stroke-dasharray="3 2.5"/><path d="M15 15l5 5"/></svg></button><button class="tb on" data-t="smart" title="استيكة ذكية — بتمسح الكلمة كلها"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M18 2v3M16.5 3.5h3"/></svg></button><button class="tb" data-t="eraser" title="استيكة — بتمسح الحبر تحت الفرشة"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M3 21h18"/></svg></button><button class="tb" data-t="restore" title="رجّع الأصل"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button class="tb" data-t="add" title="إضافة نص"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button><button class="tb" data-t="erase" title="مسح مستطيل"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M9 10l6 4M15 10l-6 4"/></svg></button><button class="tb" data-t="select" title="تحديد سطر"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg></button><button class="tb" data-t="stamp" title="تحريك الختم"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3"/></svg></button><div class="tbsep"></div><button class="tb" id="tbUndo" title="رجوع (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/></svg></button><button class="tb" id="tbRedo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbBig" title="فرشة أكبر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 9v6M9 12h6"/></svg></button><div class="tbsize" id="tbSize">22</div><button class="tb" id="tbSmall" title="فرشة أصغر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M10 12h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbDiff" title="فلتر الفرق"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg></button><button class="tb" id="tbReveal" title="كشف الأثر"><svg viewBox="0 0 24 24"><path d="M12 3v3M5 6l2 2M19 6l-2 2"/><path d="M8 14a4 4 0 118 0c0 2-1.5 3-2 5h-4c-.5-2-2-3-2-5z"/></svg></button></div>
+        <div class="toolbar" id="toolbar"><button class="tb" data-t="repair" title="🩹 إصلاح النقط — ارسم مستطيل على الحتة البايظة من السطر"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4" transform="rotate(-35 12 12)"/><path d="M10 11h.01M12 13h.01M14 11h.01M12 9h.01"/></svg></button><button class="tb" data-t="marquee" title="تحديد — نسخ / قص / لصق (M)"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="13" stroke-dasharray="3 2.5"/><path d="M15 15l5 5"/></svg></button><button class="tb on" data-t="smart" title="استيكة ذكية — بتمسح الكلمة كلها"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M18 2v3M16.5 3.5h3"/></svg></button><button class="tb" data-t="eraser" title="استيكة — بتمسح الحبر تحت الفرشة"><svg viewBox="0 0 24 24"><path d="M4 17l7-7 5 5-4 4H8z"/><path d="M11 10l4-4 5 5-4 4"/><path d="M3 21h18"/></svg></button><button class="tb" data-t="restore" title="رجّع الأصل"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><button class="tb" data-t="add" title="إضافة نص"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button><button class="tb" data-t="erase" title="مسح مستطيل"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M9 10l6 4M15 10l-6 4"/></svg></button><button class="tb" data-t="select" title="تحديد سطر"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg></button><button class="tb" data-t="stamp" title="تحريك الختم"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3"/></svg></button><div class="tbsep"></div><button class="tb" id="tbUndo" title="رجوع (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/></svg></button><button class="tb" id="tbRedo" title="إعادة (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbBig" title="فرشة أكبر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 9v6M9 12h6"/></svg></button><div class="tbsize" id="tbSize">22</div><button class="tb" id="tbSmall" title="فرشة أصغر"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M10 12h4"/></svg></button><div class="tbsep"></div><button class="tb" id="tbDiff" title="فلتر الفرق"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg></button><button class="tb" id="tbReveal" title="كشف الأثر"><svg viewBox="0 0 24 24"><path d="M12 3v3M5 6l2 2M19 6l-2 2"/><path d="M8 14a4 4 0 118 0c0 2-1.5 3-2 5h-4c-.5-2-2-3-2-5z"/></svg></button></div>
         <figure><figcaption><b>✏️ اشتغل هنا</b><span class="seg" id="view"><button data-v="result" class="on">النتيجة</button><button data-v="ink">طبقة الكلام</button><button data-v="paper">طبقة الورقة</button><button data-v="diff" title="كل بكسل اتغير عن الأصل">🔍 فلتر الفرق</button><button data-v="reveal" title="بيكبّر أي أثر خفيف للمسح">🔦 كشف الأثر</button></span><button class="btn primary" data-dl="cvOut" data-name="result.png">تحميل</button></figcaption><div id="verify" class="hint" style="margin:0 0 6px;padding:6px 8px;border-radius:8px;background:#f3f6f1"></div><div style="position:relative"><canvas id="cvOut" class="checker" style="cursor:crosshair;touch-action:none"></canvas><canvas id="cvUI" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"></canvas></div></figure>
         <figure><figcaption><span>الأصل (للمقارنة) <span class="legend"><span style="background:var(--green)"></span>سطر مقروء<span style="background:var(--red)"></span>اتشال<span style="background:var(--blue)"></span>جديد</span></span></figcaption><canvas id="cvBoxes" style="cursor:crosshair;touch-action:none"></canvas></figure>
       </div>
@@ -1056,7 +1056,7 @@ def mask_overlay_rgba():
 
 
 # ------------------------------------------------------------ الطبقات
-def paper_rgba(protect=True, brush=None, renew=False):
+def paper_rgba(protect=True, brush=None, renew=False, repairs="[]"):
     """
     طبقة الورقة: كل الكلام ممسوح مرة واحدة (الحدود محمية).
     renew=True → كمان بيعيد رسم السطور المنقّطة/المسطّرة على طول الصفحة من النموذج (نقط منتظمة وواضحة).
@@ -1068,10 +1068,20 @@ def paper_rgba(protect=True, brush=None, renew=False):
     if b_all is not None:
         erase |= b_all
     force = np.zeros_like(erase)
+    keep_text = ~dilate_bin(_text_core() | STATE.get("rtext", False), 1) if STATE.get("rules") else None
     if renew and STATE.get("rules"):
-        force = STATE["rband"] & ~dilate_bin(_text_core() | STATE.get("rtext", False), 1)
+        force = STATE["rband"] & keep_text
+    try:
+        rects = json.loads(repairs) if isinstance(repairs, str) else []
+    except Exception:
+        rects = []
+    if rects and STATE.get("rules"):
+        # «إصلاح النقط»: جوه المستطيل، السطر بيترسم من النموذج (النقط في مكانها وبنفس الإيقاع)
+        rm = boxes_mask(rects, pad=0)
+        force |= STATE["rband"] & rm & keep_text
+    if force.any():
         erase |= force
-    out = _erase(erase, protect=protect, halo=not renew)
+    out = _erase(erase, protect=protect, halo=not (renew or rects))
     STATE["paper_modified"] = STATE.get("_modified", np.zeros_like(erase)) | force
     STATE["force_paper"] = force
     return _rgba(out)
@@ -1290,6 +1300,17 @@ def _render_rules(target, fill, offy=0, offx=0):
         done[ys[sel], xs[sel]] = True
     return done
 
+
+
+def rules_json():
+    """السطور اللي اتعرفت (للصفحة): الميل، المكان، السُمك، والمسافة بين النقط."""
+    out = []
+    for R in STATE.get("rules", []):
+        yc = R["yc"]; n = len(yc)
+        a = float((yc[-1] - yc[0]) / max(1, n - 1)); b = float(yc[0])
+        out.append({"a": a, "b": b, "hh": int(R["hh"]), "P": float(R["P"])})
+    return json.dumps(out)
+
 </script>
 
 <script>
@@ -1383,7 +1404,7 @@ async function loadImageFile(file){
   if (Math.max(W, H) > MAX){ const f = MAX / Math.max(W, H); W = Math.round(W * f); H = Math.round(H * f); }
   const cv = $("cvOrig"); cv.width = W; cv.height = H;
   cv.getContext("2d").drawImage(im, 0, 0, W, H);
-  Object.assign(S, { img: cv, W, H, items: [], manual: [], sel: null, analyzed: false, stamp: null, stampRect: null, imgVersion: (S.imgVersion || 0) + 1, pastes: [], selRect: null, selPaste: null });
+  Object.assign(S, { img: cv, W, H, items: [], manual: [], sel: null, analyzed: false, stamp: null, stampRect: null, imgVersion: (S.imgVersion || 0) + 1, pastes: [], selRect: null, selPaste: null, repairs: [] });
   drawStampSrc();
   $("p1empty").style.display = "none"; $("p1grid").style.display = ""; $("p1tools").style.display = ""; $("p1layers").style.display = "";
   S.brush = new Uint8Array(W * H); S.restore = new Uint8Array(W * H); S.brushAny = false; S.restoreAny = false; S.undo = []; S.redo = []; S.brushVer = 0;
@@ -1546,7 +1567,8 @@ async function composeNow(){
 async function ensurePaper(){
   const ai = $("eraseMode").value === "ai";
   const renew = $("renewLines").checked;
-  const key = [S.imgVersion, $("protect").checked, ai, S.brush2Ver || 0, S.paramsVer || 0, renew].join("|");
+  const reps = JSON.stringify(S.repairs || []);
+  const key = [S.imgVersion, $("protect").checked, ai, S.brush2Ver || 0, S.paramsVer || 0, renew, reps].join("|");
   if (S.paperKey === key && S.paper) return true;
   busy(true, "بعمل طبقة الورقة…"); await tick();
   try{
@@ -1561,11 +1583,12 @@ async function ensurePaper(){
       S.mod = new Uint8Array(mask.length); for (let i = 0; i < mask.length; i++) S.mod[i] = mask[i] ? 1 : 0;
       S.force = new Uint8Array(mask.length);
     } else {
-      rgbaToCanvas(py("paper_rgba", $("protect").checked, two, renew), pc);
+      rgbaToCanvas(py("paper_rgba", $("protect").checked, two, renew, reps), pc);
       S.mod = py("layer_masks_bytes").slice(0, S.W * S.H);
       S.force = py("force_mask_bytes");
     }
     S.core = py("core_mask_bytes");
+    try{ S.rules = JSON.parse(py("rules_json")); }catch(e){ S.rules = []; }
     S.paper = pc; S.paperKey = key; S.paperHash = canvasHash(pc);
     const c = $("cvClean"); c.width = S.W; c.height = S.H; c.getContext("2d").drawImage(pc, 0, 0);
   }catch(e){ console.error(e); showErr("❌ طبقة الورقة: " + String(e.message || e).replace(/</g, "&lt;")); busy(false); return false; }
@@ -1725,6 +1748,7 @@ document.querySelectorAll("#view button").forEach(b => b.onclick = () => {
     if (!S.analyzed) return;
     const p = pt(e);
     if (S.tool === "marquee" && cv.id === "cvOut"){ marqueeDown(p); cv.setPointerCapture(e.pointerId); return; }
+    if (S.tool === "repair"){ S.rp = { sx: p.x, sy: p.y }; cv.setPointerCapture(e.pointerId); return; }
     if (["smart", "eraser", "restore"].includes(S.tool)){
       pushUndo(); S.painting = true; S.paintCv = cv; paintAt(p); cv.setPointerCapture(e.pointerId); return;
     }
@@ -1739,11 +1763,13 @@ document.querySelectorAll("#view button").forEach(b => b.onclick = () => {
   });
   cv.addEventListener("pointermove", e => {
     if (S.mq){ marqueeMove(pt(e)); return; }
+    if (S.rp){ const q = pt(e); S.selRect = { x: Math.round(Math.min(S.rp.sx, q.x)), y: Math.round(Math.min(S.rp.sy, q.y)), w: Math.round(Math.abs(q.x - S.rp.sx)), h: Math.round(Math.abs(q.y - S.rp.sy)) }; drawUI(); return; }
     if (S.painting){ paintAt(pt(e)); return; }
     if (S.dragStamp){ const p = pt(e), d = S.dragStamp; S.stamp.x = Math.round(d.x0 + p.x - d.sx); S.stamp.y = Math.round(d.y0 + p.y - d.sy); syncStampInputs(); compose(); return; }
     if (start) drawBoxes({ ...rect(start, pt(e)), color: S.tool === "erase" ? "#e67e22" : "#1f6fd1" }); });
   cv.addEventListener("pointerup", async e => {
     if (S.mq){ marqueeUp(pt(e)); return; }
+    if (S.rp){ S.rp = null; const r = S.selRect; S.selRect = null; if (r && r.w > 3) repairRect(r); else drawUI(); return; }
     if (S.painting && S.active === "stamp" && S.stamp){ S.painting = false; S.lastPaint = null; processStamp(); compose(); return; }
     if (S.painting){ S.painting = false; S.lastPaint = null; S.brushVer++;
       if (S.stroke2){ S.stroke2 = false; S.brush2Any = true; S.brush2Ver = (S.brush2Ver || 0) + 1; }
@@ -1880,7 +1906,7 @@ function paintAt(p){
 }
 function snapshot(){
   return { brush: S.brush.slice(), restore: S.restore.slice(), brushAny: S.brushAny, restoreAny: S.restoreAny,
-           manual: JSON.stringify(S.manual), items: JSON.stringify(S.items), pastes: (S.pastes || []).map(p => ({ ...p })),
+           manual: JSON.stringify(S.manual), items: JSON.stringify(S.items), pastes: (S.pastes || []).map(p => ({ ...p })), repairs: JSON.stringify(S.repairs || []),
            stamp: S.stamp ? S.stamp.canvas.getContext("2d").getImageData(0, 0, S.stamp.w, S.stamp.h) : null };
 }
 function applySnap(s){
@@ -1888,7 +1914,7 @@ function applySnap(s){
   if (had2 || S.brush2Any) S.brush2Ver = (S.brush2Ver || 0) + 1;
   S.brush = s.brush; S.restore = s.restore; S.brushAny = s.brushAny; S.restoreAny = s.restoreAny;
   S.manual = JSON.parse(s.manual); S.items = JSON.parse(s.items); S.sel = null; S.brushVer++;
-  S.pastes = (s.pastes || []).map(p => ({ ...p })); S.selPaste = null;
+  S.pastes = (s.pastes || []).map(p => ({ ...p })); S.selPaste = null; S.repairs = JSON.parse(s.repairs || "[]");
   if (s.stamp && S.stamp && s.stamp.width === S.stamp.w){ S.stamp.canvas.getContext("2d").putImageData(s.stamp, 0, 0); processStamp(); }
   renderTable(); compose();
 }
@@ -1926,6 +1952,33 @@ function drawUI(){
     x.strokeStyle = "#fff"; x.lineDashOffset = lw * 4; x.strokeRect(S.selRect.x, S.selRect.y, S.selRect.w, S.selRect.h); x.lineDashOffset = 0; }
   x.setLineDash([]);
 }
+// ---------------- 🩹 إصلاح النقط + لزق السطر على السطر
+function ruleNear(x, y, tol){
+  let best = null, bd = 1e9;
+  for (const R of S.rules || []){ const yy = R.a * x + R.b, d = Math.abs(yy - y); if (d < bd){ bd = d; best = R; } }
+  return best && bd <= tol ? best : null;
+}
+function repairRect(r){
+  const cx = r.x + r.w / 2;
+  const hit = (S.rules || []).some(R => { const yy = R.a * cx + R.b; return yy >= r.y - R.hh && yy <= r.y + r.h + R.hh; });
+  if (!hit){ say("مش لاقي سطر منقّط هنا", "ارسم المستطيل على السطر نفسه (لازم يعدّي على النقط). لو السطر باهت جدًا، جرّب تقلّل «أقل فرق عن لون الورقة» من الإعدادات."); drawUI(); return; }
+  pushUndo(); (S.repairs = S.repairs || []).push({ x: r.x, y: r.y, w: r.w, h: r.h });
+  $("clipMsg").textContent = "🩹 اتصلح السطر — النقط اترسمت في مكانها من النقط السليمة في نفس السطر"; compose();
+}
+function snapPaste(p){
+  // لو اللي اتلصق حتة من سطر منقّط: يتركّب على أقرب سطر وتتظبط النقط على إيقاعه
+  if (!p.src || p.mode !== "full") return false;
+  const sR = ruleNear(p.src.x + p.w / 2, p.src.y + p.h / 2, p.h);
+  if (!sR) return false;
+  const off = (sR.a * (p.src.x + p.w / 2) + sR.b) - p.src.y;          // مكان السطر جوه الحتة
+  const dR = ruleNear(p.x + p.w / 2, p.y + off, Math.max(12, 3 * dR_h(sR)));
+  if (!dR) return false;
+  p.y = Math.round(dR.a * (p.x + p.w / 2) + dR.b - off);
+  const P = dR.P || sR.P;
+  if (P > 0){ const dx = p.x - p.src.x; p.x = Math.round(p.src.x + Math.round(dx / P) * P); }
+  return true;
+}
+function dR_h(R){ return Math.max(4, R.hh * 2 + 2); }
 function hitPaste(p){ for (let i = S.pastes.length - 1; i >= 0; i--){ const q = S.pastes[i]; if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) return q; } return null; }
 function marqueeDown(p){
   const q = hitPaste(p);
@@ -1941,7 +1994,7 @@ function marqueeMove(p){
 }
 function marqueeUp(p){
   const m = S.mq; S.mq = null;
-  if (m.drag){ compose(); $("clipMsg").textContent = "حرّك اللي اتلصق بالماوس أو بالأسهم · Delete يمسحه"; return; }
+  if (m.drag){ const sn = snapPaste(m.drag); compose(); $("clipMsg").textContent = sn ? "✅ اتركّب على السطر والنقط اتظبطت" : "حرّك اللي اتلصق بالماوس أو بالأسهم · Delete يمسحه"; return; }
   if (S.selRect && (S.selRect.w < 3 || S.selRect.h < 3)) S.selRect = null;
   $("clipMsg").textContent = S.selRect ? `محدد ${S.selRect.w}×${S.selRect.h} — نسخ أو قص، أو لصق هنا` : "ارسم مستطيل على السطر";
   drawUI();
@@ -1975,6 +2028,7 @@ function copySel(){
   }
   c.getContext("2d").putImageData(out, 0, 0);
   S.clip = { canvas: c, w: r.w, h: r.h, mode, x: r.x, y: r.y };
+  if (mode === "full" || ruleNear(r.x + r.w / 2, r.y + r.h / 2, r.h)) { S.clip.mode = mode; }
   $("clipMsg").textContent = `✅ اتنسخ (${mode === "ink" ? "الحبر بس" : "المنطقة كلها"}) — حدد المكان الجديد ودوس لصق`;
   return true;
 }
@@ -1986,9 +2040,12 @@ function cutSel(){
 function pasteClip(){
   const c = S.clip; if (!c){ say("مفيش حاجة منسوخة", "حدد حتة ودوس نسخ أو قص الأول."); return; }
   pushUndo();
-  const at = S.selRect && !S.mq ? { x: S.selRect.x, y: S.selRect.y } : { x: c.x + 20, y: c.y + 20 };
-  const p = { canvas: c.canvas, w: c.w, h: c.h, mode: c.mode, x: at.x, y: at.y };
+  if (!S.selRect){ say("حدد مكان اللصق", "بأداة التحديد ⬚ ارسم مستطيل صغير في المكان اللي عايز تلصق فيه، وبعدين دوس لصق."); return; }
+  const at = { x: S.selRect.x, y: S.selRect.y };
+  const p = { canvas: c.canvas, w: c.w, h: c.h, mode: c.mode, x: at.x, y: at.y, src: { x: c.x, y: c.y } };
+  const snapped = snapPaste(p);
   S.pastes.push(p); S.selPaste = p; S.selRect = null;
+  if (snapped){ $("clipMsg").textContent = "✅ اتلصق واتركّب على السطر والنقط اتظبطت على الإيقاع"; compose(); return; }
   $("clipMsg").textContent = "✅ اتلصق — حرّكه بالماوس أو بالأسهم (Shift = خطوة أكبر) · Delete يمسحه";
   compose();
 }
@@ -2251,7 +2308,7 @@ async function setWorkingImage(cv, factor){
   const o = $("cvOrig"); o.width = c.width; o.height = c.height; o.getContext("2d").drawImage(c, 0, 0);
   S.img = o; S.W = c.width; S.H = c.height; S.imgVersion++; S.aiKey = null;
   S.brush = new Uint8Array(S.W * S.H); S.restore = new Uint8Array(S.W * S.H); S.brushAny = S.restoreAny = false; S.undo = []; S.redo = []; S.brushVer++;
-  S.pastes = []; S.selRect = null; S.selPaste = null;
+  S.pastes = []; S.selRect = null; S.selPaste = null; S.repairs = [];
   if (factor !== 1){
     for (const it of S.items){ for (const k of ["x", "y", "w", "h", "size"]) it[k] = +it[k] * factor;
       if (it.orig) for (const k of ["x", "y", "w", "h", "size"]) it.orig[k] = +it.orig[k] * factor; }
