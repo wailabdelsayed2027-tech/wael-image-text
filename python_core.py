@@ -1,0 +1,510 @@
+# -*- coding: utf-8 -*-
+# قلب البرنامج بلغة بايثون — بيشتغل جوه المتصفح (Pyodide) ومحتاج numpy بس
+import io, json, re, zipfile
+import xml.etree.ElementTree as ET
+import numpy as np
+
+STATE = {}
+PAGE_W_EMU = 7560000      # 21 سم
+EMU_PER_PT = 12700
+
+
+def _b(x):
+    """بيانات جاية من الجافاسكريبت (Uint8Array) → bytes."""
+    if hasattr(x, "to_bytes"):
+        return x.to_bytes()
+    if hasattr(x, "to_py"):
+        return bytes(x.to_py())
+    return bytes(x)
+
+
+def font_family_name(data):
+    """اسم عائلة الخط من ملف TTF/OTF (عشان وورد يلاقي نفس الخط)."""
+    import struct
+    d = _b(data)
+    try:
+        num = struct.unpack(">H", d[4:6])[0]
+        for i in range(num):
+            tag, _, off, ln = struct.unpack(">4sIII", d[12 + 16 * i: 28 + 16 * i])
+            if tag != b"name":
+                continue
+            fmt, cnt, so = struct.unpack(">HHH", d[off:off + 6])
+            best = None
+            for j in range(cnt):
+                pid, eid, lid, nid, l2, o2 = struct.unpack(">HHHHHH", d[off + 6 + 12 * j: off + 18 + 12 * j])
+                if nid not in (1, 16):
+                    continue
+                raw = d[off + so + o2: off + so + o2 + l2]
+                txt = raw.decode("utf-16-be", "ignore") if pid in (0, 3) else raw.decode("latin-1", "ignore")
+                score = (nid == 1) * 2 + (pid == 3) + (lid in (0x409, 0))
+                if txt and (best is None or score > best[0]):
+                    best = (score, txt)
+            return best[1] if best else ""
+    except Exception:
+        pass
+    return ""
+
+
+# ------------------------------------------------------------ أدوات numpy
+def _integral(a):
+    c = np.zeros((a.shape[0] + 1, a.shape[1] + 1), np.float64)
+    c[1:, 1:] = a.cumsum(0).cumsum(1)
+    return c
+
+
+def box_mean(a, r):
+    """متوسط نافذة (2r+1) حوالين كل بكسل."""
+    H, W = a.shape
+    c = _integral(a.astype(np.float64))
+    y0 = np.clip(np.arange(H) - r, 0, H); y1 = np.clip(np.arange(H) + r + 1, 0, H)
+    x0 = np.clip(np.arange(W) - r, 0, W); x1 = np.clip(np.arange(W) + r + 1, 0, W)
+    s = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    n = (y1 - y0)[:, None] * (x1 - x0)[None, :]
+    return s / n
+
+
+def _shift_reduce(a, r, fn, axis):
+    out = a.copy()
+    n = a.shape[axis]
+    for d in range(1, r + 1):
+        if d >= n:
+            break
+        sl_a = [slice(None)] * a.ndim; sl_b = [slice(None)] * a.ndim
+        sl_a[axis] = slice(d, None); sl_b[axis] = slice(None, -d)
+        out[tuple(sl_a)] = fn(out[tuple(sl_a)], a[tuple(sl_b)])
+        out[tuple(sl_b)] = fn(out[tuple(sl_b)], a[tuple(sl_a)])
+    return out
+
+
+def max_filter(a, r):
+    return _shift_reduce(_shift_reduce(a, r, np.maximum, 0), r, np.maximum, 1)
+
+
+def downscale(a, s):
+    H, W = a.shape[:2]
+    h, w = H // s, W // s
+    a = a[:h * s, :w * s].astype(np.float32)
+    return a.reshape(h, s, w, s, *a.shape[2:]).mean((1, 3))
+
+
+def upscale(a, H, W):
+    """تكبير خطّي (bilinear) لصورة 2D أو 3D."""
+    h, w = a.shape[:2]
+    ys = np.clip((np.arange(H) + 0.5) * h / H - 0.5, 0, h - 1)
+    xs = np.clip((np.arange(W) + 0.5) * w / W - 0.5, 0, w - 1)
+    y0 = np.floor(ys).astype(int); y1 = np.minimum(y0 + 1, h - 1)
+    x0 = np.floor(xs).astype(int); x1 = np.minimum(x0 + 1, w - 1)
+    fy = (ys - y0).astype(np.float32).reshape((H, 1) + (1,) * (a.ndim - 2))
+    fx = (xs - x0).astype(np.float32).reshape((1, W) + (1,) * (a.ndim - 2))
+    rows = a[y0] * (1 - fy) + a[y1] * fy
+    return rows[:, x0] * (1 - fx) + rows[:, x1] * fx
+
+
+def dilate_bin(m, r):
+    if r <= 0:
+        return m
+    return box_mean(m.astype(np.float32), r) > 1e-6
+
+
+def runs_mask(m, L, axis):
+    """البكسلات اللي جزء من خط مستقيم طوله ≥ L (حدود وجداول)."""
+    a = m if axis == 1 else m.T
+    H, W = a.shape
+    if L > W:
+        return np.zeros_like(m)
+    c = np.zeros((H, W + 1), np.int32); c[:, 1:] = a.cumsum(1)
+    starts = np.zeros((H, W), bool)
+    starts[:, :W - L + 1] = (c[:, L:] - c[:, :W - L + 1]) == L
+    cs = np.zeros((H, W + 1), np.int32); cs[:, 1:] = starts.cumsum(1)
+    idx = np.arange(W)
+    lo = np.maximum(0, idx - L + 1)
+    cov = (cs[:, idx + 1] - cs[:, lo]) > 0
+    return cov if axis == 1 else cov.T
+
+
+# ------------------------------------------------------- فصل الحبر عن الورقة
+def estimate_background(img, stroke=15):
+    H, W = img.shape[:2]
+    s = 4 if min(H, W) > 800 else 2
+    small = downscale(img, s)
+    r = max(1, stroke // s)
+    bg = np.stack([max_filter(small[..., c], r) for c in range(3)], -1)
+    bg = np.stack([box_mean(bg[..., c], r) for c in range(3)], -1).astype(np.float32)
+    return np.clip(upscale(bg, H, W), 0, 255).astype(np.uint8)
+
+
+def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
+    rgba = np.frombuffer(_b(buf), np.uint8).reshape(H, W, 4)
+    img = rgba[..., :3].copy()
+    gray = (img[..., 0] * 0.299 + img[..., 1] * 0.587 + img[..., 2] * 0.114).astype(np.float32)
+    bg = estimate_background(img, int(stroke))
+    bg_gray = (bg[..., 0] * 0.299 + bg[..., 1] * 0.587 + bg[..., 2] * 0.114).astype(np.float32)
+    dark = np.clip(bg_gray - gray, 0, 255)
+    r = int(window) // 2
+    m = box_mean(gray, r); sq = box_mean(gray * gray, r)
+    sd = np.sqrt(np.maximum(sq - m * m, 0))
+    thr = m * (1 + float(k) * (sd / 128.0 - 1))
+    mask = (gray < thr) & (dark > float(contrast))
+    if min_nb > 1:     # شيل النقط الصغيرة (وسخ/حبيبات الورق)
+        mask &= box_mean(mask.astype(np.float32), 1) * 9 >= min_nb - 0.5
+    STATE.update(img=img, bg=bg, dark=dark, mask=mask, W=W, H=H, stroke=int(stroke))
+    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة)
+    Lh, Lv = max(80, W // 25), max(80, H // 25)
+    hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
+    STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
+    return int(mask.sum())
+
+
+def lines_mask(frac=25):
+    return STATE["hl"] | STATE["vl"]
+
+
+def _rgba(rgb, alpha=None):
+    H, W = rgb.shape[:2]
+    a = np.full((H, W, 1), 255, np.uint8) if alpha is None else alpha.reshape(H, W, 1).astype(np.uint8)
+    return np.concatenate([rgb.astype(np.uint8), a], -1).tobytes()
+
+
+def ink_rgba():
+    mask, dark, img = STATE["mask"], STATE["dark"], STATE["img"]
+    vals = dark[mask]
+    top = float(np.percentile(vals, 90)) if vals.size else 255.0
+    alpha = np.clip(dark * (255.0 / max(top, 1.0)), 0, 255) * dilate_bin(mask, 1)
+    return _rgba(img, alpha)
+
+
+def _shift(a, dy, dx, fill=0):
+    """إزاحة مصفوفة بمقدار (dy, dx) بكسل."""
+    out = np.full_like(a, fill)
+    H, W = a.shape[:2]
+    ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
+    xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+def _borrow(target, valid, resid, fill, offsets):
+    """لكل بكسل في target: خُد قيمة resid من أقرب إزاحة مصدرها valid."""
+    todo = target.copy()
+    for dy, dx in offsets:
+        if not todo.any():
+            break
+        ok = todo & _shift(valid, dy, dx, fill=False)
+        if ok.any():
+            fill[ok] = _shift(resid, dy, dx)[ok]
+            todo &= ~ok
+    return todo
+
+
+def _erase(erase, grow=None, protect=True):
+    """
+    يمسح البكسلات ويكمّل الورقة مكانها بنسيج الورقة الحقيقي:
+    - الحُبيبات بتتاخد من مكان نضيف قريب وتتركّب على لون الورقة المحسوب.
+    - لو الكلام كان راكب على سطر كراسة أو خط جدول، السطر بيتكمّل من الحتة النضيفة اللي جنبه.
+    - أي بكسل برّه منطقة المسح بيفضل زي الأصل بالظبط (من غير أي ضغط أو تصغير).
+    """
+    img, bg, mask = STATE["img"], STATE["bg"], STATE["mask"]
+    if not erase.any():
+        return img.copy()
+    if grow is None:
+        grow = max(2, int(STATE.get("stroke", 15)) // 6)
+    erase = dilate_bin(erase, grow)
+    hl, vl = STATE["hl"], STATE["vl"]
+    resid = img.astype(np.int16) - bg.astype(np.int16)
+    fill = np.zeros_like(resid)
+    s = max(4, int(STATE.get("stroke", 15)))
+    steps = [k * s for k in (1, 2, 3, 4, 6, 8, 11, 15, 20, 30)]
+    rest = erase.copy()
+    if protect:
+        # 1) السطور الأفقية: كمّلها أفقيًا من السطر نفسه
+        tgt = erase & hl
+        left = _borrow(tgt, hl & ~erase, resid, fill, [o for d in steps for o in ((0, d), (0, -d))])
+        rest &= ~(tgt & ~left)
+        # 2) الخطوط الرأسية: كمّلها رأسيًا
+        tgt = rest & vl
+        left = _borrow(tgt, vl & ~erase, resid, fill, [o for d in steps for o in ((d, 0), (-d, 0))])
+        rest &= ~(tgt & ~left)
+    # 3) باقي المكان: حُبيبات ورق من مكان نضيف (مش حبر ومش سطر)
+    bad = erase | dilate_bin(mask, 2) | dilate_bin(hl | vl, 1)
+    offs = []
+    for d in steps[:8]:
+        offs += [(-d, 0), (d, 0), (0, d), (0, -d), (-d, d), (d, -d)]
+    left = _borrow(rest, ~bad, resid, fill, offs)
+    if left.any():
+        fill[left] = np.random.default_rng(0).normal(0, 2.0, (int(left.sum()), 3)).astype(np.int16)
+    patched = np.clip(bg.astype(np.int16) + fill, 0, 255).astype(np.uint8)
+    soft = box_mean(erase.astype(np.float32), 1)[..., None]
+    out = (patched * soft + img * (1 - soft) + 0.5).astype(np.uint8)
+    keep = ~dilate_bin(erase, 1)
+    out[keep] = img[keep]
+    return out
+
+
+def _text_core():
+    """حبر الكلام نفسه (من غير السطور الطويلة)."""
+    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"])
+
+
+def clean_rgba(protect=True):
+    erase = STATE["mask"].copy()
+    if protect:                       # الحبر اللي هو سطر بس (مش كلام راكب عليه) يفضل
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    return _rgba(_erase(erase, protect=protect))
+
+
+def boxes_mask(boxes, pad=3):
+    H, W = STATE["H"], STATE["W"]
+    m = np.zeros((H, W), bool)
+    for b in boxes:
+        x, y, w, h = (int(round(float(b[k]))) for k in ("x", "y", "w", "h"))
+        m[max(0, y - pad):min(H, y + h + pad), max(0, x - pad):min(W, x + w + pad)] = True
+    return m
+
+
+def erase_boxes_rgba(boxes_json, protect=True):
+    """يمسح الحبر جوه المربعات بس، ويسيب الحدود."""
+    boxes = json.loads(boxes_json)
+    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
+        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    erase = STATE["mask"] & region
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    return _rgba(_erase(erase, protect=protect))
+
+
+def box_colors(boxes_json):
+    img, mask = STATE["img"], STATE["mask"]
+    out = []
+    for b in json.loads(boxes_json):
+        x, y, w, h = (int(round(float(b[k]))) for k in ("x", "y", "w", "h"))
+        sub, sm = img[y:y + h, x:x + w], mask[y:y + h, x:x + w]
+        col = "#000000"
+        if sm.any():
+            px = sub[sm].astype(int)
+            dark = px[np.argsort(px.sum(1))[:max(1, len(px) // 3)]]
+            col = "#%02x%02x%02x" % tuple(int(v) for v in np.median(dark, 0))
+        out.append(col)
+    return json.dumps(out)
+
+
+def remove_bg_rgba(tol=40, soft=20):
+    """إزالة خلفية بلون واحد (لون الأطراف): للصور اللي خلفيتها سادة."""
+    img = STATE["img"].astype(np.float32)
+    border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+    c = np.median(border, 0)
+    dist = np.sqrt(((img - c) ** 2).sum(-1))
+    alpha = np.clip((dist - float(tol)) * 255.0 / max(1.0, float(soft)), 0, 255)
+    return _rgba(STATE["img"], alpha)
+
+
+# -------------------------------------------------------------- ملف وورد
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _is_ar(t):
+    return bool(re.search(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]", t or ""))
+
+
+NS = {
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "pic": "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+
+
+def build_docx(bg_png, items_json, font_family, W, H):
+    """وورد بنفس نسبة الصورة: الورقة النضيفة خلفية + كل سطر في مربع نص بمكانه."""
+    items = json.loads(items_json)
+    epp = PAGE_W_EMU / W
+    page_h = int(H * epp)
+    fam = _esc(font_family or "Arial")
+    decl = " ".join('xmlns:%s="%s"' % kv for kv in NS.items())
+    runs = [f'''<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="{PAGE_W_EMU}" cy="{page_h}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1" name="WAEL_BG"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="background.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdBg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{PAGE_W_EMU}" cy="{page_h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>''']
+    n = 1
+    for it in items:
+        if not it.get("show", True) or not str(it.get("text", "")).strip():
+            continue
+        n += 1
+        x, y = int(float(it["x"]) * epp), int(float(it["y"]) * epp)
+        cx, cy = max(1, int(float(it["w"]) * epp)), max(1, int(float(it["h"]) * epp))
+        half = max(2, int(round(float(it.get("size") or it["h"] * 0.7) * epp / EMU_PER_PT * 2)))
+        rtl = _is_ar(it["text"])
+        jc = {"right": "right", "center": "center", "left": "left"}.get(it.get("align"), "right")
+        if rtl and jc in ("right", "left"):          # الفقرة العربي: وورد بيعكس اليمين والشمال
+            jc = "left" if jc == "right" else "right"
+        color = (it.get("color") or "#000000").lstrip("#")
+        paras = ""
+        for line in str(it["text"]).split("\n"):
+            paras += (f'<w:p><w:pPr>{"<w:bidi/>" if rtl else ""}<w:jc w:val="{jc}"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
+                      f'<w:r><w:rPr><w:rFonts w:ascii="{fam}" w:hAnsi="{fam}" w:cs="{fam}"/><w:color w:val="{color}"/>'
+                      f'<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>{"<w:rtl/>" if rtl else ""}</w:rPr>'
+                      f'<w:t xml:space="preserve">{_esc(line)}</w:t></w:r></w:p>')
+        runs.append(f'''<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{n + 10}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{n}" name="WT_{it.get('id') or 'new'}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent>{paras}</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>''')
+    tw_w, tw_h = PAGE_W_EMU // 635, page_h // 635
+    document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document {decl} mc:Ignorable="">'
+                f'<w:body><w:p>{"".join(runs)}</w:p><w:sectPr><w:pgSz w:w="{tw_w}" w:h="{tw_h}"/>'
+                f'<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>')
+    meta = _esc(json.dumps({"wael_img": 1, "w": W, "h": H, "epp": epp}))
+    files = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
+        "word/_rels/document.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdBg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/background.png"/></Relationships>',
+        "docProps/core.xml": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Wael Image Text</dc:title><dc:description>{meta}</dc:description></cp:coreProperties>',
+        "word/document.xml": document,
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+        z.writestr("word/media/background.png", _b(bg_png))
+    return buf.getvalue()
+
+
+def read_docx(data):
+    """يقرا الوورد بعد التعديل: نص ومكان ومقاس ولون كل مربع."""
+    z = zipfile.ZipFile(io.BytesIO(_b(data)))
+    meta = {}
+    try:
+        core = ET.fromstring(z.read("docProps/core.xml"))
+        d = core.find("{http://purl.org/dc/elements/1.1/}description")
+        meta = json.loads(d.text) if d is not None and d.text else {}
+    except Exception:
+        pass
+    root = ET.fromstring(z.read("word/document.xml"))
+    q = lambda t: "{%s}%s" % (NS[t.split(":")[0]], t.split(":")[1])
+    epp = meta.get("epp")
+    if not epp:
+        pg = root.find(".//" + q("w:pgSz"))
+        epp = (int(pg.get(q("w:w"))) * 635 / 1000.0) if pg is not None else PAGE_W_EMU / 1000.0
+    parent = {c: p for p in root.iter() for c in p}
+    items, new_id = [], 10000
+    for anc in root.iter(q("wp:anchor")):
+        p, fallback = anc, False
+        while p in parent:
+            p = parent[p]
+            if p.tag == q("mc:Fallback"):
+                fallback = True; break
+        if fallback:
+            continue
+        txbx = anc.find(".//" + q("wps:txbx"))
+        if txbx is None:
+            continue
+        docpr = anc.find(q("wp:docPr"))
+        name = docpr.get("name", "") if docpr is not None else ""
+
+        def off(tag):
+            el = anc.find(q(tag))
+            o = el.find(q("wp:posOffset")) if el is not None else None
+            return int(o.text) if o is not None and o.text else 0
+
+        ext = anc.find(q("wp:extent"))
+        text = "\n".join("".join(t.text or "" for t in pp.iter(q("w:t"))) for pp in txbx.iter(q("w:p"))).strip("\n")
+        sz = txbx.find(".//" + q("w:sz")); col = txbx.find(".//" + q("w:color")); jc = txbx.find(".//" + q("w:jc"))
+        bidi = txbx.find(".//" + q("w:bidi")) is not None
+        jv = jc.get(q("w:val")) if jc is not None else "left"
+        if bidi and jv in ("left", "right"):
+            jv = "right" if jv == "left" else "left"
+        align = {"start": "right" if bidi else "left", "end": "left" if bidi else "right"}.get(jv, jv)
+        m = re.match(r"WT_(\d+)$", name)
+        if m:
+            iid = int(m.group(1))
+        else:
+            new_id += 1; iid = new_id
+        cval = col.get(q("w:val")) if col is not None else None
+        items.append({
+            "id": iid, "show": True, "text": text,
+            "x": round(off("wp:positionH") / epp, 1), "y": round(off("wp:positionV") / epp, 1),
+            "w": round(int(ext.get("cx")) / epp, 1), "h": round(int(ext.get("cy")) / epp, 1),
+            "size": round(int(sz.get(q("w:val"))) / 2 * EMU_PER_PT / epp, 1) if sz is not None else None,
+            "color": "#" + cval if cval and cval != "auto" else "#000000",
+            "align": align if align in ("right", "center", "left") else "right",
+            "fromWord": not bool(m),
+        })
+    return json.dumps(items, ensure_ascii=False)
+
+
+# ------------------------------------------------------------ الختم
+def erase_mask_bytes(boxes_json, protect=True):
+    """ماسك المسح (0/255) — للمسح بالذكاء الاصطناعي في المتصفح."""
+    boxes = json.loads(boxes_json)
+    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
+        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    erase = STATE["mask"] & region
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    r = max(4, int(STATE.get("stroke", 15)) // 3)        # الذكاء الاصطناعي لازم ما يشوفش أي بقايا من الحروف
+    return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
+
+
+def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
+    """
+    يفصل الختم (لون مختلف عن الكلام) جوه المستطيل بطريقة فصل الألوان:
+    كل بكسل = ورقة × (حبر الختم) × (حبر الكلام). بنحسب نسبة كل حبر،
+    فنطلع الختم لوحده (PNG شفاف) والورقة من غير الختم والكلام اللي تحته سليم.
+    """
+    img, bg = STATE["img"], STATE["bg"]
+    H, W = img.shape[:2]
+    x, y = max(0, int(x)), max(0, int(y))
+    w, h = min(int(w), W - x), min(int(h), H - y)
+    p = img[y:y + h, x:x + w].astype(np.float32)
+    b = np.maximum(bg[y:y + h, x:x + w].astype(np.float32), 1)
+    v = np.clip(1 - p / b, 0, 1)
+    mag = np.linalg.norm(v, axis=-1) + 1e-6
+    chroma = v.max(-1) - v.min(-1)
+    if px >= x and py >= y and px < x + w and py < y + h:      # المستخدم داس على لون الختم
+        vp = v[int(py) - y - 2:int(py) - y + 3, int(px) - x - 2:int(px) - x + 3].reshape(-1, 3)
+        d = vp[np.argmax(np.linalg.norm(vp, axis=-1))]
+        d = d / (np.linalg.norm(d) + 1e-6)
+        sel = ((v / mag[..., None]) @ d > 0.97) & (mag > 0.1)
+    else:                                                       # تلقائي: أكتر لون ملوّن في المستطيل
+        sel = (chroma > 0.15) & (mag > 0.2)
+        if sel.sum() < 30:
+            return json.dumps({"ok": False, "msg": "مش لاقي ختم ملوّن هنا — داس على لون الختم نفسه"})
+        d = np.median(v[sel] / mag[sel, None], 0); d /= np.linalg.norm(d)
+    proj = v @ d
+    full = float(np.percentile(proj[sel], 95)) if sel.any() else float(proj.max())
+    inkv = d * max(full, 0.05)                                  # (1 - لون الحبر)
+    tv = np.array([0.92, 0.92, 0.92], np.float32)               # حبر الكلام الغامق
+    pinv = np.linalg.pinv(np.stack([inkv, tv], 1))
+    ab = v @ pinv.T
+    a_s = np.clip((np.clip(ab[..., 0], 0, 1) - thr) / (1 - thr), 0, 1)
+    a_t = np.clip(ab[..., 1], 0, 1)
+    # 1) نشيل الختم بالقسمة (بيسيب الكلام اللي تحته والنسيج)
+    den = np.maximum(1 - a_s[..., None] * inkv, 0.12)
+    removed = img.copy()
+    removed[y:y + h, x:x + w] = np.clip(p / den + 0.5, 0, 255).astype(np.uint8)
+    # 2) الحتت اللي فيها ختم بس (من غير كلام تحته): نكمّلها بنسيج الورق عشان ما يفضلش ظل
+    only = np.zeros((H, W), bool)
+    only[y:y + h, x:x + w] = (a_s > 0.05) & ~dilate_bin(a_t > 0.1, 3)   # بعيد عن حروف الكلام
+    keep_img = STATE["img"]
+    STATE["img"] = removed
+    try:
+        removed = _erase(only, grow=1, protect=False)
+    finally:
+        STATE["img"] = keep_img
+    # قصّ طبقة الختم على حدوده
+    a_s = np.where(box_mean((a_s > 0.12).astype(np.float32), 2) > 0.04, a_s, 0)   # شيل الحبيبات المتفرقة
+    ys, xs = np.where(a_s > 0.12)
+    if len(ys) == 0:
+        return json.dumps({"ok": False, "msg": "مش لاقي ختم"})
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    k = np.clip((1 - inkv) * 255, 0, 255)
+    STATE["stamp"] = {"alpha": a_s[y0:y1, x0:x1], "ink": k}
+    STATE["unstamped"] = removed
+    return json.dumps({"ok": True, "x": int(x + x0), "y": int(y + y0), "w": int(x1 - x0), "h": int(y1 - y0),
+                       "ink": "#%02x%02x%02x" % tuple(int(c) for c in k)})
+
+
+def stamp_layer_rgba():
+    st = STATE["stamp"]; a = st["alpha"]
+    rgb = np.empty(a.shape + (3,), np.uint8); rgb[:] = st["ink"].astype(np.uint8)
+    return _rgba(rgb, np.clip(a * 255 + 0.5, 0, 255))
+
+
+def unstamped_rgba():
+    return _rgba(STATE["unstamped"])

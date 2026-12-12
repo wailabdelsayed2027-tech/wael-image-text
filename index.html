@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مكتب م/ وائل عبدالسيد — فصل النص عن الصورة</title>
+<!-- بايثون جوه المتصفح + قراءة النص (أول مرة بس محتاج نت، وبعدها المتصفح بيحفظهم) -->
+<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
+<!-- موديلات الذكاء الاصطناعي (MI-GAN / PaddleOCR / Real-ESRGAN) بتشتغل بـ ONNX Runtime جوه المتصفح -->
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+<style>
+  :root{--gold:#b8892b;--gold2:#e9d29a;--ink:#1d232b;--muted:#6b7380;--line:#e3e0d8;--bg:#f7f5f0;--card:#fff;--red:#c0392b;--blue:#1f6fd1;--green:#1f8a4c}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  header{background:var(--ink);color:#fff;padding:12px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header .logo{width:38px;height:38px;border-radius:8px;background:linear-gradient(135deg,var(--gold),var(--gold2));display:grid;place-items:center;color:var(--ink);font-weight:800}
+  header h1{font-size:18px;margin:0;font-weight:700}
+  header small{color:var(--gold2);display:block;font-size:12px}
+  #status{margin-inline-start:auto;font-size:13px;background:#ffffff14;padding:6px 10px;border-radius:8px}
+  #status.ok{color:#9be3b5} #status.err{color:#ffb4a8}
+  .wrap{display:grid;grid-template-columns:290px 1fr;gap:16px;padding:16px;max-width:1600px;margin:auto}
+  @media(max-width:900px){.wrap{grid-template-columns:1fr}}
+  aside,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  aside h3{margin:6px 0 10px;font-size:15px;color:var(--gold)}
+  aside label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  aside .val{float:left;color:var(--ink);font-weight:600}
+  input[type=range]{width:100%;accent-color:var(--gold)}
+  select,input[type=text],input[type=number],textarea{font:inherit;border:1px solid var(--line);border-radius:7px;padding:5px 7px;background:#fff;width:100%}
+  .btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;cursor:pointer}
+  .btn:hover{border-color:var(--gold)}
+  .btn.primary{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:600}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .drop{border:2px dashed var(--gold);border-radius:10px;padding:14px;text-align:center;cursor:pointer;color:var(--muted);font-size:13px}
+  .drop.hover{background:#fbf4e4}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tab{padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:600}
+  .tab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .pane{display:none}.pane.on{display:block}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:1100px){.grid3,.grid2{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+  figcaption{font-size:13px;color:var(--muted);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+  canvas{max-width:100%;height:auto;display:block;border-radius:6px}
+  .checker{background:conic-gradient(#eee 25%,#fff 0 50%,#eee 0 75%,#fff 0) 0 0/16px 16px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  .hint{font-size:12.5px;color:var(--muted);line-height:1.7}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{border-bottom:1px solid var(--line);padding:4px;vertical-align:top}
+  th{background:#faf8f3;color:var(--muted);font-weight:600;position:sticky;top:0}
+  td input[type=number]{width:62px}
+  td textarea{min-width:200px;height:34px;resize:vertical;unicode-bidi:plaintext}
+  tr.sel{background:#fff6dd}
+  tr.hidden-row td{opacity:.5}
+  .tablebox{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{font:inherit;border:0;background:#fff;padding:6px 11px;cursor:pointer;border-inline-start:1px solid var(--line)}
+  .seg button:first-child{border-inline-start:0}
+  .seg button.on{background:var(--gold);color:#fff}
+  .empty{padding:40px;text-align:center;color:var(--muted)}
+  .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:6px 3px;vertical-align:middle}
+  #busy{position:fixed;inset:auto 16px 16px auto;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">و</div>
+  <div><h1>مكتب م/ وائل عبدالسيد للاستشارات الهندسية</h1><small>فصل النص عن الصورة — تعديله في وورد — وإرجاع الصورة بنفس شكلها</small></div>
+  <div id="status">⏳ جاري تحميل بايثون…</div>
+</header>
+
+<div class="wrap">
+  <aside>
+    <h3>① الصورة والخط</h3>
+    <div class="drop" id="drop">اسحب الصورة هنا، أو دوس للاختيار، أو الصق (Ctrl+V)<input type="file" id="fImg" accept="image/*" hidden></div>
+    <label>الخط اللي هيتكتب بيه الكلام الجديد</label>
+    <select id="fontSel">
+      <option>Arial</option><option>Tahoma</option><option>Times New Roman</option>
+      <option>Simplified Arabic</option><option>Traditional Arabic</option><option>Sakkal Majalla</option>
+    </select>
+    <label>أو ارفع خط (TTF/OTF) — زي فونت خط إيدك</label>
+    <input type="file" id="fFont" accept=".ttf,.otf">
+
+    <h3 style="margin-top:18px">② ضبط فصل الحبر</h3>
+    <label>حجم النافذة <span class="val" id="v_window">31</span></label><input type="range" id="window" min="11" max="101" step="2" value="31">
+    <label>الحساسية (k) <span class="val" id="v_k">0.20</span></label><input type="range" id="k" min="0.05" max="0.5" step="0.01" value="0.2">
+    <label>أقل فرق عن لون الورقة <span class="val" id="v_contrast">25</span></label><input type="range" id="contrast" min="5" max="100" value="25">
+    <label>أقصى سُمك للخط <span class="val" id="v_stroke">15</span></label><input type="range" id="stroke" min="5" max="61" step="2" value="15">
+    <label>تنضيف النقط الصغيرة <span class="val" id="v_minnb">3</span></label><input type="range" id="minnb" min="1" max="8" value="3">
+    <label><input type="checkbox" id="protect" checked> حماية الحدود والجداول من المسح</label>
+    <label>طريقة المسح</label>
+    <select id="eraseMode">
+      <option value="texture">نسيج الورق + تكميل السطور (فوري)</option>
+      <option value="ai">ذكاء اصطناعي MI-GAN (أدق فوق الرسومات — أبطأ)</option>
+    </select>
+    <p class="hint">الصورة بتفضل بنفس مقاسها وجودتها، والحفظ PNG من غير ضغط. أي حتة برّه المسح ما بتتلمسش.<br>لو فيه كلام ما اتمسحش: زوّد «أقصى سُمك» أو قلّل «أقل فرق».<br>لو الورقة نفسها بتتمسح: زوّد «أقل فرق».</p>
+  </aside>
+
+  <main>
+    <div class="tabs">
+      <div class="tab on" data-p="p1">① فصل الكلام عن الورقة</div>
+      <div class="tab" data-p="p2">② قراءة النص وتعديله</div>
+      <div class="tab" data-p="p3">③ وورد: تصدير واسترجاع</div>
+      <div class="tab" data-p="p4">④ إزالة خلفية صورة</div>
+      <div class="tab" data-p="p5">⑤ الختم</div>
+      <div class="tab" data-p="p6">⑥ تحسين الجودة</div>
+    </div>
+
+    <section class="pane on" id="p1">
+      <div class="card" id="p1empty"><div class="empty">ارفع صورة الورقة من الشريط الجانبي عشان تبدأ.</div></div>
+      <div class="grid3" id="p1grid" style="display:none">
+        <figure><figcaption>الأصل</figcaption><canvas id="cvOrig"></canvas></figure>
+        <figure><figcaption>الكلام لوحده (شفاف) <button class="btn" data-dl="cvInk" data-name="ink_layer.png">تحميل</button></figcaption><canvas id="cvInk" class="checker"></canvas></figure>
+        <figure><figcaption>الورقة من غير كلام <button class="btn" data-dl="cvClean" data-name="clean_paper.png">تحميل</button></figcaption><canvas id="cvClean"></canvas></figure>
+      </div>
+    </section>
+
+    <section class="pane" id="p2">
+      <div class="card">
+        <div class="row">
+          <label>تحديد السطور</label>
+          <select id="detector" style="width:auto"><option value="paddle">PaddleOCR (أدق)</option><option value="tess">Tesseract</option></select>
+          <label>لغة القراءة</label>
+          <select id="lang" style="width:auto"><option value="ara">عربي</option><option value="ara+eng">عربي + إنجليزي</option><option value="eng">إنجليزي بس</option></select>
+          <label>نوع الصفحة</label>
+          <select id="psm" style="width:auto"><option value="3">تلقائي</option><option value="4">أعمدة</option><option value="6">كتلة واحدة</option><option value="11">كلام متفرّق</option></select>
+          <label>تكبير قبل القراءة</label>
+          <select id="upf" style="width:auto"><option>1</option><option>1.5</option><option selected>2</option><option>3</option></select>
+          <button class="btn primary" id="btnOcr" disabled>اقرا النص</button>
+          <span class="hint" id="ocrMsg"></span>
+        </div>
+        <div class="row">
+          <span class="hint">على الصورة الشمال:</span>
+          <div class="seg" id="tool"><button data-t="select" class="on">تحديد سطر</button><button data-t="erase">مسح منطقة ✏️</button><button data-t="add">إضافة نص جديد ➕</button><button data-t="stamp">تحريك الختم 🔵</button></div>
+          <span class="hint">طريقة الرسم:</span>
+          <div class="seg" id="mode"><button data-m="preserve" class="on">حافظ على الأصل (خط إيد)</button><button data-m="rerender">اكتب الكل من جديد (مطبوع)</button></div>
+          <label><input type="checkbox" id="fitw" checked> صغّر الكلام لو أعرض من المربع</label>
+        </div>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <figure><figcaption><span>السطور <span class="legend"><span style="background:var(--green)"></span>ظاهر<span style="background:var(--red)"></span>هيتمسح<span style="background:var(--blue)"></span>جديد<span style="background:#e67e22"></span>مسح يدوي</span></span></figcaption><canvas id="cvBoxes" style="cursor:crosshair;touch-action:none"></canvas></figure>
+        <figure><figcaption>النتيجة <button class="btn primary" data-dl="cvOut" data-name="result.png">تحميل الصورة</button></figcaption><canvas id="cvOut"></canvas></figure>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="justify-content:space-between">
+          <b>جدول السطور</b>
+          <div class="row" style="margin:0"><button class="btn" id="btnClearManual">إلغاء المسح اليدوي</button><button class="btn" id="btnAddRow">+ سطر جديد</button></div>
+        </div>
+        <p class="hint">عدّل النص أو المكان أو المقاس أو اللون. شيل علامة «ظاهر» عشان تمسح السطر من الصورة. اكتب في النص Enter لسطر جديد.</p>
+        <div class="tablebox"><table><thead><tr><th>#</th><th>ظاهر</th><th>النص</th><th>x</th><th>y</th><th>عرض</th><th>ارتفاع</th><th>المقاس</th><th>اللون</th><th>المحاذاة</th><th>الثقة</th><th></th></tr></thead><tbody id="tbody"><tr><td colspan="12" class="empty">اقرا النص الأول.</td></tr></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="pane" id="p3">
+      <div class="card">
+        <p><b>الخطوة ١:</b> نزّل ملف وورد فيه الورقة النضيفة خلفية، وكل سطر في مربع نص بمكانه.</p>
+        <button class="btn primary" id="btnDocx" disabled>تحميل ملف وورد للتعديل</button>
+        <p class="hint">افتحه في وورد: حرّك المربعات، كبّر وصغّر، غيّر الكلام، أو ضيف مربعات نص جديدة. احفظه.<br>لو رفعت خط خاص (زي خط إيدك) سطّبه على ويندوز كمان عشان وورد يعرضه.</p>
+        <p style="margin-top:18px"><b>الخطوة ٢:</b> ارفع الوورد بعد التعديل، والبرنامج يرجّعلك الصورة.</p>
+        <input type="file" id="fDocx" accept=".docx">
+        <p class="hint" id="docxMsg"></p>
+      </div>
+    </section>
+
+    <section class="pane" id="p4">
+      <div class="card">
+        <p class="hint">للصور اللي خلفيتها لون واحد (ورقة، حيطة، خلفية سادة): بيشيل لون الخلفية ويسيب الموضوع شفاف.</p>
+        <div class="row"><label>درجة التسامح</label><input type="range" id="tol" min="5" max="150" value="40" style="width:200px"><label>نعومة الأطراف</label><input type="range" id="soft" min="1" max="80" value="20" style="width:200px"><button class="btn primary" id="btnRmbg" disabled>شيل الخلفية</button><button class="btn" data-dl="cvRmbg" data-name="no_background.png">تحميل PNG</button></div>
+        <canvas id="cvRmbg" class="checker"></canvas>
+      </div>
+    </section>
+    <section class="pane" id="p5">
+      <div class="card">
+        <p><b>١)</b> ارسم مستطيل حوالين الختم على الصورة. (اختياري: دوسة واحدة على لون الختم لو فيه أكتر من لون)</p>
+        <div class="row">
+          <button class="btn primary" id="btnStampLift" disabled>افصل الختم</button>
+          <button class="btn" id="btnStampUse" disabled>اشتغل على الورقة من غير الختم</button>
+          <span class="hint" id="stampMsg"></span>
+        </div>
+        <div class="grid3">
+          <figure><figcaption>ارسم حوالين الختم هنا</figcaption><canvas id="cvStampSrc" style="cursor:crosshair;touch-action:none"></canvas></figure>
+          <figure><figcaption>الختم لوحده (PNG شفاف) <button class="btn" data-dl="cvStamp" data-name="stamp.png">تحميل</button></figcaption><canvas id="cvStamp" class="checker"></canvas></figure>
+          <figure><figcaption>الورقة من غير الختم</figcaption><canvas id="cvUnstamped"></canvas></figure>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <p><b>٢)</b> بعد ما تعدّل الكلام في تاب ②، الختم بيرجع على النتيجة. ظبّط مكانه هنا أو اسحبه بأداة «تحريك الختم».</p>
+        <div class="row">
+          <label><input type="checkbox" id="stShow" checked> إظهار الختم في النتيجة</label>
+          <label>x</label><input type="number" id="stX" style="width:80px"><label>y</label><input type="number" id="stY" style="width:80px">
+          <label>المقاس %</label><input type="number" id="stScale" value="100" style="width:70px">
+          <label>الدوران°</label><input type="number" id="stRot" value="0" style="width:70px">
+          <label>الغمق %</label><input type="number" id="stOp" value="100" style="width:70px">
+        </div>
+        <div class="row"><span class="hint">أو ارفع ختم محفوظ قبل كده (PNG شفاف):</span><input type="file" id="fStamp" accept="image/png" style="width:auto"></div>
+      </div>
+    </section>
+
+    <section class="pane" id="p6">
+      <div class="card">
+        <p class="hint">Real-ESRGAN: بيكبّر الصورة ويوضّح الحروف والأطراف لو السكان أو الصورة ضعيفة. استخدمه أول خطوة قبل أي تعديل.</p>
+        <div class="row">
+          <select id="upFactor" style="width:auto"><option value="2">تكبير ×2</option><option value="4">تكبير ×4</option></select>
+          <button class="btn primary" id="btnUpscale" disabled>حسّن الجودة</button>
+          <button class="btn" id="btnUpUse" disabled>اشتغل على النسخة المحسّنة</button>
+          <button class="btn" data-dl="cvUp" data-name="enhanced.png">تحميل</button>
+          <span class="hint" id="upMsg"></span>
+        </div>
+        <canvas id="cvUp"></canvas>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="busy">⏳ لحظة…</div>
+
+<script type="text/x-python" id="pycode">
+# -*- coding: utf-8 -*-
+# قلب البرنامج بلغة بايثون — بيشتغل جوه المتصفح (Pyodide) ومحتاج numpy بس
+import io, json, re, zipfile
+import xml.etree.ElementTree as ET
+import numpy as np
+
+STATE = {}
+PAGE_W_EMU = 7560000      # 21 سم
+EMU_PER_PT = 12700
+
+
+def _b(x):
+    """بيانات جاية من الجافاسكريبت (Uint8Array) → bytes."""
+    if hasattr(x, "to_bytes"):
+        return x.to_bytes()
+    if hasattr(x, "to_py"):
+        return bytes(x.to_py())
+    return bytes(x)
+
+
+def font_family_name(data):
+    """اسم عائلة الخط من ملف TTF/OTF (عشان وورد يلاقي نفس الخط)."""
+    import struct
+    d = _b(data)
+    try:
+        num = struct.unpack(">H", d[4:6])[0]
+        for i in range(num):
+            tag, _, off, ln = struct.unpack(">4sIII", d[12 + 16 * i: 28 + 16 * i])
+            if tag != b"name":
+                continue
+            fmt, cnt, so = struct.unpack(">HHH", d[off:off + 6])
+            best = None
+            for j in range(cnt):
+                pid, eid, lid, nid, l2, o2 = struct.unpack(">HHHHHH", d[off + 6 + 12 * j: off + 18 + 12 * j])
+                if nid not in (1, 16):
+                    continue
+                raw = d[off + so + o2: off + so + o2 + l2]
+                txt = raw.decode("utf-16-be", "ignore") if pid in (0, 3) else raw.decode("latin-1", "ignore")
+                score = (nid == 1) * 2 + (pid == 3) + (lid in (0x409, 0))
+                if txt and (best is None or score > best[0]):
+                    best = (score, txt)
+            return best[1] if best else ""
+    except Exception:
+        pass
+    return ""
+
+
+# ------------------------------------------------------------ أدوات numpy
+def _integral(a):
+    c = np.zeros((a.shape[0] + 1, a.shape[1] + 1), np.float64)
+    c[1:, 1:] = a.cumsum(0).cumsum(1)
+    return c
+
+
+def box_mean(a, r):
+    """متوسط نافذة (2r+1) حوالين كل بكسل."""
+    H, W = a.shape
+    c = _integral(a.astype(np.float64))
+    y0 = np.clip(np.arange(H) - r, 0, H); y1 = np.clip(np.arange(H) + r + 1, 0, H)
+    x0 = np.clip(np.arange(W) - r, 0, W); x1 = np.clip(np.arange(W) + r + 1, 0, W)
+    s = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    n = (y1 - y0)[:, None] * (x1 - x0)[None, :]
+    return s / n
+
+
+def _shift_reduce(a, r, fn, axis):
+    out = a.copy()
+    n = a.shape[axis]
+    for d in range(1, r + 1):
+        if d >= n:
+            break
+        sl_a = [slice(None)] * a.ndim; sl_b = [slice(None)] * a.ndim
+        sl_a[axis] = slice(d, None); sl_b[axis] = slice(None, -d)
+        out[tuple(sl_a)] = fn(out[tuple(sl_a)], a[tuple(sl_b)])
+        out[tuple(sl_b)] = fn(out[tuple(sl_b)], a[tuple(sl_a)])
+    return out
+
+
+def max_filter(a, r):
+    return _shift_reduce(_shift_reduce(a, r, np.maximum, 0), r, np.maximum, 1)
+
+
+def downscale(a, s):
+    H, W = a.shape[:2]
+    h, w = H // s, W // s
+    a = a[:h * s, :w * s].astype(np.float32)
+    return a.reshape(h, s, w, s, *a.shape[2:]).mean((1, 3))
+
+
+def upscale(a, H, W):
+    """تكبير خطّي (bilinear) لصورة 2D أو 3D."""
+    h, w = a.shape[:2]
+    ys = np.clip((np.arange(H) + 0.5) * h / H - 0.5, 0, h - 1)
+    xs = np.clip((np.arange(W) + 0.5) * w / W - 0.5, 0, w - 1)
+    y0 = np.floor(ys).astype(int); y1 = np.minimum(y0 + 1, h - 1)
+    x0 = np.floor(xs).astype(int); x1 = np.minimum(x0 + 1, w - 1)
+    fy = (ys - y0).astype(np.float32).reshape((H, 1) + (1,) * (a.ndim - 2))
+    fx = (xs - x0).astype(np.float32).reshape((1, W) + (1,) * (a.ndim - 2))
+    rows = a[y0] * (1 - fy) + a[y1] * fy
+    return rows[:, x0] * (1 - fx) + rows[:, x1] * fx
+
+
+def dilate_bin(m, r):
+    if r <= 0:
+        return m
+    return box_mean(m.astype(np.float32), r) > 1e-6
+
+
+def runs_mask(m, L, axis):
+    """البكسلات اللي جزء من خط مستقيم طوله ≥ L (حدود وجداول)."""
+    a = m if axis == 1 else m.T
+    H, W = a.shape
+    if L > W:
+        return np.zeros_like(m)
+    c = np.zeros((H, W + 1), np.int32); c[:, 1:] = a.cumsum(1)
+    starts = np.zeros((H, W), bool)
+    starts[:, :W - L + 1] = (c[:, L:] - c[:, :W - L + 1]) == L
+    cs = np.zeros((H, W + 1), np.int32); cs[:, 1:] = starts.cumsum(1)
+    idx = np.arange(W)
+    lo = np.maximum(0, idx - L + 1)
+    cov = (cs[:, idx + 1] - cs[:, lo]) > 0
+    return cov if axis == 1 else cov.T
+
+
+# ------------------------------------------------------- فصل الحبر عن الورقة
+def estimate_background(img, stroke=15):
+    H, W = img.shape[:2]
+    s = 4 if min(H, W) > 800 else 2
+    small = downscale(img, s)
+    r = max(1, stroke // s)
+    bg = np.stack([max_filter(small[..., c], r) for c in range(3)], -1)
+    bg = np.stack([box_mean(bg[..., c], r) for c in range(3)], -1).astype(np.float32)
+    return np.clip(upscale(bg, H, W), 0, 255).astype(np.uint8)
+
+
+def analyze(buf, W, H, window=31, k=0.2, contrast=25, stroke=15, min_nb=3):
+    rgba = np.frombuffer(_b(buf), np.uint8).reshape(H, W, 4)
+    img = rgba[..., :3].copy()
+    gray = (img[..., 0] * 0.299 + img[..., 1] * 0.587 + img[..., 2] * 0.114).astype(np.float32)
+    bg = estimate_background(img, int(stroke))
+    bg_gray = (bg[..., 0] * 0.299 + bg[..., 1] * 0.587 + bg[..., 2] * 0.114).astype(np.float32)
+    dark = np.clip(bg_gray - gray, 0, 255)
+    r = int(window) // 2
+    m = box_mean(gray, r); sq = box_mean(gray * gray, r)
+    sd = np.sqrt(np.maximum(sq - m * m, 0))
+    thr = m * (1 + float(k) * (sd / 128.0 - 1))
+    mask = (gray < thr) & (dark > float(contrast))
+    if min_nb > 1:     # شيل النقط الصغيرة (وسخ/حبيبات الورق)
+        mask &= box_mean(mask.astype(np.float32), 1) * 9 >= min_nb - 0.5
+    STATE.update(img=img, bg=bg, dark=dark, mask=mask, W=W, H=H, stroke=int(stroke))
+    weak = dark > max(6.0, 0.35 * float(contrast))      # حتى السطور الفاتحة (سطور الكراسة)
+    Lh, Lv = max(80, W // 25), max(80, H // 25)
+    hl = runs_mask(weak, Lh, 1); vl = runs_mask(weak, Lv, 0)
+    STATE.update(hl=_shift(hl, 1, 0) | hl | _shift(hl, -1, 0), vl=_shift(vl, 0, 1) | vl | _shift(vl, 0, -1))
+    return int(mask.sum())
+
+
+def lines_mask(frac=25):
+    return STATE["hl"] | STATE["vl"]
+
+
+def _rgba(rgb, alpha=None):
+    H, W = rgb.shape[:2]
+    a = np.full((H, W, 1), 255, np.uint8) if alpha is None else alpha.reshape(H, W, 1).astype(np.uint8)
+    return np.concatenate([rgb.astype(np.uint8), a], -1).tobytes()
+
+
+def ink_rgba():
+    mask, dark, img = STATE["mask"], STATE["dark"], STATE["img"]
+    vals = dark[mask]
+    top = float(np.percentile(vals, 90)) if vals.size else 255.0
+    alpha = np.clip(dark * (255.0 / max(top, 1.0)), 0, 255) * dilate_bin(mask, 1)
+    return _rgba(img, alpha)
+
+
+def _shift(a, dy, dx, fill=0):
+    """إزاحة مصفوفة بمقدار (dy, dx) بكسل."""
+    out = np.full_like(a, fill)
+    H, W = a.shape[:2]
+    ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
+    xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+def _borrow(target, valid, resid, fill, offsets):
+    """لكل بكسل في target: خُد قيمة resid من أقرب إزاحة مصدرها valid."""
+    todo = target.copy()
+    for dy, dx in offsets:
+        if not todo.any():
+            break
+        ok = todo & _shift(valid, dy, dx, fill=False)
+        if ok.any():
+            fill[ok] = _shift(resid, dy, dx)[ok]
+            todo &= ~ok
+    return todo
+
+
+def _erase(erase, grow=None, protect=True):
+    """
+    يمسح البكسلات ويكمّل الورقة مكانها بنسيج الورقة الحقيقي:
+    - الحُبيبات بتتاخد من مكان نضيف قريب وتتركّب على لون الورقة المحسوب.
+    - لو الكلام كان راكب على سطر كراسة أو خط جدول، السطر بيتكمّل من الحتة النضيفة اللي جنبه.
+    - أي بكسل برّه منطقة المسح بيفضل زي الأصل بالظبط (من غير أي ضغط أو تصغير).
+    """
+    img, bg, mask = STATE["img"], STATE["bg"], STATE["mask"]
+    if not erase.any():
+        return img.copy()
+    if grow is None:
+        grow = max(2, int(STATE.get("stroke", 15)) // 6)
+    erase = dilate_bin(erase, grow)
+    hl, vl = STATE["hl"], STATE["vl"]
+    resid = img.astype(np.int16) - bg.astype(np.int16)
+    fill = np.zeros_like(resid)
+    s = max(4, int(STATE.get("stroke", 15)))
+    steps = [k * s for k in (1, 2, 3, 4, 6, 8, 11, 15, 20, 30)]
+    rest = erase.copy()
+    if protect:
+        # 1) السطور الأفقية: كمّلها أفقيًا من السطر نفسه
+        tgt = erase & hl
+        left = _borrow(tgt, hl & ~erase, resid, fill, [o for d in steps for o in ((0, d), (0, -d))])
+        rest &= ~(tgt & ~left)
+        # 2) الخطوط الرأسية: كمّلها رأسيًا
+        tgt = rest & vl
+        left = _borrow(tgt, vl & ~erase, resid, fill, [o for d in steps for o in ((d, 0), (-d, 0))])
+        rest &= ~(tgt & ~left)
+    # 3) باقي المكان: حُبيبات ورق من مكان نضيف (مش حبر ومش سطر)
+    bad = erase | dilate_bin(mask, 2) | dilate_bin(hl | vl, 1)
+    offs = []
+    for d in steps[:8]:
+        offs += [(-d, 0), (d, 0), (0, d), (0, -d), (-d, d), (d, -d)]
+    left = _borrow(rest, ~bad, resid, fill, offs)
+    if left.any():
+        fill[left] = np.random.default_rng(0).normal(0, 2.0, (int(left.sum()), 3)).astype(np.int16)
+    patched = np.clip(bg.astype(np.int16) + fill, 0, 255).astype(np.uint8)
+    soft = box_mean(erase.astype(np.float32), 1)[..., None]
+    out = (patched * soft + img * (1 - soft) + 0.5).astype(np.uint8)
+    keep = ~dilate_bin(erase, 1)
+    out[keep] = img[keep]
+    return out
+
+
+def _text_core():
+    """حبر الكلام نفسه (من غير السطور الطويلة)."""
+    return STATE["mask"] & ~(STATE["hl"] | STATE["vl"])
+
+
+def clean_rgba(protect=True):
+    erase = STATE["mask"].copy()
+    if protect:                       # الحبر اللي هو سطر بس (مش كلام راكب عليه) يفضل
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    return _rgba(_erase(erase, protect=protect))
+
+
+def boxes_mask(boxes, pad=3):
+    H, W = STATE["H"], STATE["W"]
+    m = np.zeros((H, W), bool)
+    for b in boxes:
+        x, y, w, h = (int(round(float(b[k]))) for k in ("x", "y", "w", "h"))
+        m[max(0, y - pad):min(H, y + h + pad), max(0, x - pad):min(W, x + w + pad)] = True
+    return m
+
+
+def erase_boxes_rgba(boxes_json, protect=True):
+    """يمسح الحبر جوه المربعات بس، ويسيب الحدود."""
+    boxes = json.loads(boxes_json)
+    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
+        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    erase = STATE["mask"] & region
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    return _rgba(_erase(erase, protect=protect))
+
+
+def box_colors(boxes_json):
+    img, mask = STATE["img"], STATE["mask"]
+    out = []
+    for b in json.loads(boxes_json):
+        x, y, w, h = (int(round(float(b[k]))) for k in ("x", "y", "w", "h"))
+        sub, sm = img[y:y + h, x:x + w], mask[y:y + h, x:x + w]
+        col = "#000000"
+        if sm.any():
+            px = sub[sm].astype(int)
+            dark = px[np.argsort(px.sum(1))[:max(1, len(px) // 3)]]
+            col = "#%02x%02x%02x" % tuple(int(v) for v in np.median(dark, 0))
+        out.append(col)
+    return json.dumps(out)
+
+
+def remove_bg_rgba(tol=40, soft=20):
+    """إزالة خلفية بلون واحد (لون الأطراف): للصور اللي خلفيتها سادة."""
+    img = STATE["img"].astype(np.float32)
+    border = np.concatenate([img[0], img[-1], img[:, 0], img[:, -1]])
+    c = np.median(border, 0)
+    dist = np.sqrt(((img - c) ** 2).sum(-1))
+    alpha = np.clip((dist - float(tol)) * 255.0 / max(1.0, float(soft)), 0, 255)
+    return _rgba(STATE["img"], alpha)
+
+
+# -------------------------------------------------------------- ملف وورد
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _is_ar(t):
+    return bool(re.search(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]", t or ""))
+
+
+NS = {
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "pic": "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+
+
+def build_docx(bg_png, items_json, font_family, W, H):
+    """وورد بنفس نسبة الصورة: الورقة النضيفة خلفية + كل سطر في مربع نص بمكانه."""
+    items = json.loads(items_json)
+    epp = PAGE_W_EMU / W
+    page_h = int(H * epp)
+    fam = _esc(font_family or "Arial")
+    decl = " ".join('xmlns:%s="%s"' % kv for kv in NS.items())
+    runs = [f'''<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="{PAGE_W_EMU}" cy="{page_h}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1" name="WAEL_BG"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="background.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdBg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{PAGE_W_EMU}" cy="{page_h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>''']
+    n = 1
+    for it in items:
+        if not it.get("show", True) or not str(it.get("text", "")).strip():
+            continue
+        n += 1
+        x, y = int(float(it["x"]) * epp), int(float(it["y"]) * epp)
+        cx, cy = max(1, int(float(it["w"]) * epp)), max(1, int(float(it["h"]) * epp))
+        half = max(2, int(round(float(it.get("size") or it["h"] * 0.7) * epp / EMU_PER_PT * 2)))
+        rtl = _is_ar(it["text"])
+        jc = {"right": "right", "center": "center", "left": "left"}.get(it.get("align"), "right")
+        if rtl and jc in ("right", "left"):          # الفقرة العربي: وورد بيعكس اليمين والشمال
+            jc = "left" if jc == "right" else "right"
+        color = (it.get("color") or "#000000").lstrip("#")
+        paras = ""
+        for line in str(it["text"]).split("\n"):
+            paras += (f'<w:p><w:pPr>{"<w:bidi/>" if rtl else ""}<w:jc w:val="{jc}"/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>'
+                      f'<w:r><w:rPr><w:rFonts w:ascii="{fam}" w:hAnsi="{fam}" w:cs="{fam}"/><w:color w:val="{color}"/>'
+                      f'<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>{"<w:rtl/>" if rtl else ""}</w:rPr>'
+                      f'<w:t xml:space="preserve">{_esc(line)}</w:t></w:r></w:p>')
+        runs.append(f'''<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{n + 10}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>{x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>{y}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{n}" name="WT_{it.get('id') or 'new'}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent>{paras}</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>''')
+    tw_w, tw_h = PAGE_W_EMU // 635, page_h // 635
+    document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document {decl} mc:Ignorable="">'
+                f'<w:body><w:p>{"".join(runs)}</w:p><w:sectPr><w:pgSz w:w="{tw_w}" w:h="{tw_h}"/>'
+                f'<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>')
+    meta = _esc(json.dumps({"wael_img": 1, "w": W, "h": H, "epp": epp}))
+    files = {
+        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
+        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
+        "word/_rels/document.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdBg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/background.png"/></Relationships>',
+        "docProps/core.xml": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Wael Image Text</dc:title><dc:description>{meta}</dc:description></cp:coreProperties>',
+        "word/document.xml": document,
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+        z.writestr("word/media/background.png", _b(bg_png))
+    return buf.getvalue()
+
+
+def read_docx(data):
+    """يقرا الوورد بعد التعديل: نص ومكان ومقاس ولون كل مربع."""
+    z = zipfile.ZipFile(io.BytesIO(_b(data)))
+    meta = {}
+    try:
+        core = ET.fromstring(z.read("docProps/core.xml"))
+        d = core.find("{http://purl.org/dc/elements/1.1/}description")
+        meta = json.loads(d.text) if d is not None and d.text else {}
+    except Exception:
+        pass
+    root = ET.fromstring(z.read("word/document.xml"))
+    q = lambda t: "{%s}%s" % (NS[t.split(":")[0]], t.split(":")[1])
+    epp = meta.get("epp")
+    if not epp:
+        pg = root.find(".//" + q("w:pgSz"))
+        epp = (int(pg.get(q("w:w"))) * 635 / 1000.0) if pg is not None else PAGE_W_EMU / 1000.0
+    parent = {c: p for p in root.iter() for c in p}
+    items, new_id = [], 10000
+    for anc in root.iter(q("wp:anchor")):
+        p, fallback = anc, False
+        while p in parent:
+            p = parent[p]
+            if p.tag == q("mc:Fallback"):
+                fallback = True; break
+        if fallback:
+            continue
+        txbx = anc.find(".//" + q("wps:txbx"))
+        if txbx is None:
+            continue
+        docpr = anc.find(q("wp:docPr"))
+        name = docpr.get("name", "") if docpr is not None else ""
+
+        def off(tag):
+            el = anc.find(q(tag))
+            o = el.find(q("wp:posOffset")) if el is not None else None
+            return int(o.text) if o is not None and o.text else 0
+
+        ext = anc.find(q("wp:extent"))
+        text = "\n".join("".join(t.text or "" for t in pp.iter(q("w:t"))) for pp in txbx.iter(q("w:p"))).strip("\n")
+        sz = txbx.find(".//" + q("w:sz")); col = txbx.find(".//" + q("w:color")); jc = txbx.find(".//" + q("w:jc"))
+        bidi = txbx.find(".//" + q("w:bidi")) is not None
+        jv = jc.get(q("w:val")) if jc is not None else "left"
+        if bidi and jv in ("left", "right"):
+            jv = "right" if jv == "left" else "left"
+        align = {"start": "right" if bidi else "left", "end": "left" if bidi else "right"}.get(jv, jv)
+        m = re.match(r"WT_(\d+)$", name)
+        if m:
+            iid = int(m.group(1))
+        else:
+            new_id += 1; iid = new_id
+        cval = col.get(q("w:val")) if col is not None else None
+        items.append({
+            "id": iid, "show": True, "text": text,
+            "x": round(off("wp:positionH") / epp, 1), "y": round(off("wp:positionV") / epp, 1),
+            "w": round(int(ext.get("cx")) / epp, 1), "h": round(int(ext.get("cy")) / epp, 1),
+            "size": round(int(sz.get(q("w:val"))) / 2 * EMU_PER_PT / epp, 1) if sz is not None else None,
+            "color": "#" + cval if cval and cval != "auto" else "#000000",
+            "align": align if align in ("right", "center", "left") else "right",
+            "fromWord": not bool(m),
+        })
+    return json.dumps(items, ensure_ascii=False)
+
+
+# ------------------------------------------------------------ الختم
+def erase_mask_bytes(boxes_json, protect=True):
+    """ماسك المسح (0/255) — للمسح بالذكاء الاصطناعي في المتصفح."""
+    boxes = json.loads(boxes_json)
+    region = boxes_mask([b for b in boxes if not b.get("manual")]) | \
+        boxes_mask([b for b in boxes if b.get("manual")], pad=0)
+    erase = STATE["mask"] & region
+    if protect:
+        erase &= ~(lines_mask() & ~dilate_bin(_text_core(), 2))
+    r = max(4, int(STATE.get("stroke", 15)) // 3)        # الذكاء الاصطناعي لازم ما يشوفش أي بقايا من الحروف
+    return (dilate_bin(erase, r).astype(np.uint8) * 255).tobytes()
+
+
+def stamp_extract(x, y, w, h, px=-1, py=-1, thr=0.06):
+    """
+    يفصل الختم (لون مختلف عن الكلام) جوه المستطيل بطريقة فصل الألوان:
+    كل بكسل = ورقة × (حبر الختم) × (حبر الكلام). بنحسب نسبة كل حبر،
+    فنطلع الختم لوحده (PNG شفاف) والورقة من غير الختم والكلام اللي تحته سليم.
+    """
+    img, bg = STATE["img"], STATE["bg"]
+    H, W = img.shape[:2]
+    x, y = max(0, int(x)), max(0, int(y))
+    w, h = min(int(w), W - x), min(int(h), H - y)
+    p = img[y:y + h, x:x + w].astype(np.float32)
+    b = np.maximum(bg[y:y + h, x:x + w].astype(np.float32), 1)
+    v = np.clip(1 - p / b, 0, 1)
+    mag = np.linalg.norm(v, axis=-1) + 1e-6
+    chroma = v.max(-1) - v.min(-1)
+    if px >= x and py >= y and px < x + w and py < y + h:      # المستخدم داس على لون الختم
+        vp = v[int(py) - y - 2:int(py) - y + 3, int(px) - x - 2:int(px) - x + 3].reshape(-1, 3)
+        d = vp[np.argmax(np.linalg.norm(vp, axis=-1))]
+        d = d / (np.linalg.norm(d) + 1e-6)
+        sel = ((v / mag[..., None]) @ d > 0.97) & (mag > 0.1)
+    else:                                                       # تلقائي: أكتر لون ملوّن في المستطيل
+        sel = (chroma > 0.15) & (mag > 0.2)
+        if sel.sum() < 30:
+            return json.dumps({"ok": False, "msg": "مش لاقي ختم ملوّن هنا — داس على لون الختم نفسه"})
+        d = np.median(v[sel] / mag[sel, None], 0); d /= np.linalg.norm(d)
+    proj = v @ d
+    full = float(np.percentile(proj[sel], 95)) if sel.any() else float(proj.max())
+    inkv = d * max(full, 0.05)                                  # (1 - لون الحبر)
+    tv = np.array([0.92, 0.92, 0.92], np.float32)               # حبر الكلام الغامق
+    pinv = np.linalg.pinv(np.stack([inkv, tv], 1))
+    ab = v @ pinv.T
+    a_s = np.clip((np.clip(ab[..., 0], 0, 1) - thr) / (1 - thr), 0, 1)
+    a_t = np.clip(ab[..., 1], 0, 1)
+    # 1) نشيل الختم بالقسمة (بيسيب الكلام اللي تحته والنسيج)
+    den = np.maximum(1 - a_s[..., None] * inkv, 0.12)
+    removed = img.copy()
+    removed[y:y + h, x:x + w] = np.clip(p / den + 0.5, 0, 255).astype(np.uint8)
+    # 2) الحتت اللي فيها ختم بس (من غير كلام تحته): نكمّلها بنسيج الورق عشان ما يفضلش ظل
+    only = np.zeros((H, W), bool)
+    only[y:y + h, x:x + w] = (a_s > 0.05) & ~dilate_bin(a_t > 0.1, 3)   # بعيد عن حروف الكلام
+    keep_img = STATE["img"]
+    STATE["img"] = removed
+    try:
+        removed = _erase(only, grow=1, protect=False)
+    finally:
+        STATE["img"] = keep_img
+    # قصّ طبقة الختم على حدوده
+    a_s = np.where(box_mean((a_s > 0.12).astype(np.float32), 2) > 0.04, a_s, 0)   # شيل الحبيبات المتفرقة
+    ys, xs = np.where(a_s > 0.12)
+    if len(ys) == 0:
+        return json.dumps({"ok": False, "msg": "مش لاقي ختم"})
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    k = np.clip((1 - inkv) * 255, 0, 255)
+    STATE["stamp"] = {"alpha": a_s[y0:y1, x0:x1], "ink": k}
+    STATE["unstamped"] = removed
+    return json.dumps({"ok": True, "x": int(x + x0), "y": int(y + y0), "w": int(x1 - x0), "h": int(y1 - y0),
+                       "ink": "#%02x%02x%02x" % tuple(int(c) for c in k)})
+
+
+def stamp_layer_rgba():
+    st = STATE["stamp"]; a = st["alpha"]
+    rgb = np.empty(a.shape + (3,), np.uint8); rgb[:] = st["ink"].astype(np.uint8)
+    return _rgba(rgb, np.clip(a * 255 + 0.5, 0, 255))
+
+
+def unstamped_rgba():
+    return _rgba(STATE["unstamped"])
+
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { py:null, img:null, W:0, H:0, items:[], manual:[], font:"Arial", fontWord:"Arial",
+            tool:"select", mode:"preserve", sel:null, worker:null, workerLang:null, analyzed:false };
+const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+const busy = (on, msg) => { $("busy").style.display = on ? "block" : "none"; if (msg) $("busy").textContent = "⏳ " + msg; };
+const status = (t, cls) => { const s = $("status"); s.textContent = t; s.className = cls || ""; };
+
+// ------------------------------------------------------------ بايثون
+async function initPython(){
+  try{
+    S.py = await loadPyodide();
+    status("⏳ تحميل numpy…");
+    await S.py.loadPackage("numpy");
+    S.py.runPython($("pycode").textContent);
+    status("✅ بايثون جاهز", "ok");
+    if (S.img) await analyze();
+    updateButtons();
+  }catch(e){ console.error(e); status("❌ مقدرتش أحمّل بايثون — اتأكد من النت أول مرة", "err"); }
+}
+function py(name, ...args){
+  const f = S.py.globals.get(name);
+  const r = f(...args); f.destroy();
+  if (r && typeof r === "object" && r.toJs){ const v = r.toJs(); r.destroy(); return v; }
+  return r;
+}
+const tick = () => new Promise(r => setTimeout(r, 20));
+
+// ------------------------------------------------------------ أدوات الصور
+function rgbaToCanvas(bytes, cv){
+  cv.width = S.W; cv.height = S.H;
+  const arr = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  cv.getContext("2d").putImageData(new ImageData(arr, S.W, S.H), 0, 0);
+  return cv;
+}
+function canvasBytes(cv){
+  return new Promise(res => cv.toBlob(b => b.arrayBuffer().then(a => res(new Uint8Array(a))), "image/png"));
+}
+function download(blob, name){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-dl]"); if (!b) return;
+  const cv = $(b.dataset.dl); if (!cv.width) return;
+  cv.toBlob(blob => download(blob, b.dataset.name), "image/png");
+});
+
+// ------------------------------------------------------------ تحميل الصورة
+async function loadImageFile(file){
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  await new Promise((ok, bad) => { im.onload = ok; im.onerror = bad; im.src = url; });
+  let W = im.naturalWidth, H = im.naturalHeight;
+  const MAX = 9000;                                   // الصورة بتفضل بمقاسها الأصلي (التصغير بس لو أكبر من 9000 بكسل)
+  if (Math.max(W, H) > MAX){ const f = MAX / Math.max(W, H); W = Math.round(W * f); H = Math.round(H * f); }
+  const cv = $("cvOrig"); cv.width = W; cv.height = H;
+  cv.getContext("2d").drawImage(im, 0, 0, W, H);
+  Object.assign(S, { img: cv, W, H, items: [], manual: [], sel: null, analyzed: false, stamp: null, stampRect: null, imgVersion: (S.imgVersion || 0) + 1 });
+  drawStampSrc();
+  $("p1empty").style.display = "none"; $("p1grid").style.display = "";
+  renderTable();
+  if (S.py) await analyze();
+  updateButtons();
+}
+const drop = $("drop");
+drop.onclick = () => $("fImg").click();
+$("fImg").onchange = e => e.target.files[0] && loadImageFile(e.target.files[0]);
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("hover"); }));
+drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) loadImageFile(f); });
+document.addEventListener("paste", e => {
+  const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"));
+  if (it) loadImageFile(it.getAsFile());
+});
+
+// ------------------------------------------------------------ الخط
+$("fontSel").onchange = async e => { S.font = S.fontWord = e.target.value; await ensureFont(); refitSizes(); compose(); };
+$("fFont").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const buf = await f.arrayBuffer();
+  const fam = "WaelUserFont" + Date.now();
+  const face = new FontFace(fam, buf); await face.load(); document.fonts.add(face);
+  S.font = fam;
+  S.fontWord = (S.py && py("font_family_name", new Uint8Array(buf))) || f.name.replace(/\.(ttf|otf)$/i, "");
+  const opt = document.createElement("option"); opt.value = fam; opt.textContent = "⭐ " + S.fontWord;
+  $("fontSel").appendChild(opt); $("fontSel").value = fam;
+  refitSizes(); compose();
+};
+async function ensureFont(){ try{ await document.fonts.load(`40px "${S.font}"`, "أبجد Ag"); }catch(e){} }
+
+// ------------------------------------------------------------ ① فصل الحبر
+const P = () => ({ window:+$("window").value, k:+$("k").value, contrast:+$("contrast").value,
+                   stroke:+$("stroke").value, minnb:+$("minnb").value, protect:$("protect").checked });
+["window","k","contrast","stroke","minnb"].forEach(id => {
+  $(id).addEventListener("input", () => { $("v_" + id).textContent = id === "k" ? (+$(id).value).toFixed(2) : $(id).value; });
+  $(id).addEventListener("change", () => analyze());
+});
+$("protect").onchange = () => analyze();
+
+async function analyze(){
+  if (!S.py || !S.img) return;
+  busy(true, "بفصل الحبر عن الورقة…"); await tick();
+  try{
+    const p = P();
+    const data = S.img.getContext("2d").getImageData(0, 0, S.W, S.H).data;
+    py("analyze", new Uint8Array(data.buffer), S.W, S.H, p.window, p.k, p.contrast, p.stroke, p.minnb);
+    rgbaToCanvas(py("ink_rgba"), $("cvInk"));
+    rgbaToCanvas(py("clean_rgba", p.protect), $("cvClean"));
+    S.analyzed = true;
+    if (S.items.length || S.stamp) compose();
+  }catch(e){ console.error(e); alert("حصل خطأ في فصل الحبر: " + e.message); }
+  busy(false);
+}
+
+// ------------------------------------------------------------ ② قراءة النص
+async function runOCR(){
+  const lang = $("lang").value, up = +$("upf").value;
+  busy(true, "بقرا النص… (أول مرة بينزّل ملف اللغة)"); $("btnOcr").disabled = true;
+  try{
+    if (!S.worker || S.workerLang !== lang){
+      if (S.worker) await S.worker.terminate();
+      S.worker = await Tesseract.createWorker(lang, 1, { logger: m => { if (m.status) $("ocrMsg").textContent = m.status + (m.progress ? " " + Math.round(m.progress * 100) + "%" : ""); } });
+      S.workerLang = lang;
+    }
+    await S.worker.setParameters({ tessedit_pageseg_mode: $("psm").value, preserve_interword_spaces: "1" });
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(S.W * up); cv.height = Math.round(S.H * up);
+    const cx = cv.getContext("2d"); cx.imageSmoothingQuality = "high"; cx.drawImage(S.img, 0, 0, cv.width, cv.height);
+    let lines = [];
+    if ($("detector").value === "paddle"){
+      lines = await paddleLines(cv, up);
+    } else {
+      const { data } = await S.worker.recognize(cv, {}, { blocks: true, text: true });
+      for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) lines.push(l);
+    }
+    const raw = lines.map(l => ({
+      text: (l.text || "").replace(/[‎‏‪-‮⁦-⁩]/g, "").trim(),
+      x: Math.round(l.bbox.x0 / up), y: Math.round(l.bbox.y0 / up),
+      w: Math.round((l.bbox.x1 - l.bbox.x0) / up), h: Math.round((l.bbox.y1 - l.bbox.y0) / up),
+      conf: Math.round(l.confidence || 0)
+    })).filter(r => r.text && r.w > 2 && r.h > 2).sort((a, b) => a.y - b.y || b.x - a.x);
+    const colors = JSON.parse(py("box_colors", JSON.stringify(raw)));
+    await ensureFont();
+    S.items = raw.map((r, i) => {
+      const it = { id: i + 1, show: true, text: r.text, x: r.x, y: r.y, w: r.w, h: r.h,
+                   size: fitSize(r.text, r.h), color: colors[i], align: AR.test(r.text) ? "right" : "left", conf: r.conf };
+      it.orig = snap(it); return it;
+    });
+    S.manual = []; S.sel = null;
+    $("ocrMsg").textContent = `اتقرا ${S.items.length} سطر`;
+    renderTable(); compose();
+  }catch(e){ console.error(e); $("ocrMsg").textContent = "❌ " + e.message; }
+  busy(false); updateButtons();
+}
+$("btnOcr").onclick = runOCR;
+const KEYS = ["text","x","y","w","h","size","color","align","show"];
+const snap = it => Object.fromEntries(KEYS.map(k => [k, it[k]]));
+const changed = it => !it.orig || KEYS.some(k => k === "text" || k === "color" || k === "align" || k === "show"
+                                   ? String(it[k]) !== String(it.orig[k]) : Math.abs((+it[k] || 0) - (+it.orig[k] || 0)) > 0.5);
+
+// ---------------- قياس ورسم الكلام (المتصفح بيشكّل الحروف العربي صح)
+const mctx = document.createElement("canvas").getContext("2d");
+function fitSize(text, h){
+  mctx.font = `100px "${S.font}"`; mctx.direction = AR.test(text) ? "rtl" : "ltr";
+  const m = mctx.measureText(text || "أبجد");
+  const hh = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) || 100;
+  return Math.max(6, Math.round(100 * h / hh));
+}
+function refitSizes(){ for (const it of S.items) if (changed(it)) it.size = fitSize(it.text, it.h); renderTable(); }
+function drawItem(ctx, it, fitW){
+  const text = String(it.text || ""); if (!text.trim()) return;
+  const lines = text.split("\n");
+  let size = +it.size || fitSize(text, it.h);
+  ctx.direction = AR.test(text) ? "rtl" : "ltr"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.font = `${size}px "${S.font}"`;
+  if (fitW){
+    const widest = Math.max(...lines.map(l => ctx.measureText(l).width));
+    if (widest > it.w * 1.02){ size = size * it.w / widest; ctx.font = `${size}px "${S.font}"`; }
+  }
+  const ref = ctx.measureText("أبجد هوز Ag");
+  const asc = ref.actualBoundingBoxAscent, desc = ref.actualBoundingBoxDescent, lh = (asc + desc) * 1.15;
+  const top = +it.y + it.h / 2 - lh * lines.length / 2;
+  ctx.fillStyle = it.color || "#000";
+  lines.forEach((ln, i) => {
+    ctx.direction = AR.test(ln) ? "rtl" : "ltr";
+    const wd = ctx.measureText(ln).width;
+    const x = it.align === "center" ? +it.x + it.w / 2 - wd / 2 : it.align === "left" ? +it.x : +it.x + +it.w - wd;
+    ctx.fillText(ln, x, top + i * lh + asc + (lh - asc - desc) / 2);
+  });
+}
+
+// ---------------- تركيب النتيجة
+let composeTimer = null;
+function compose(){ clearTimeout(composeTimer); composeTimer = setTimeout(composeNow, 120); }
+async function composeNow(){
+  if (!S.analyzed) return;
+  await ensureFont();
+  const rer = S.mode === "rerender";
+  const erase = S.items.filter(it => it.orig && (rer || !it.show || changed(it)))
+                       .map(it => ({ x: it.orig.x, y: it.orig.y, w: it.orig.w, h: it.orig.h }))
+                       .concat(S.manual.map(m => ({ ...m, manual: true })));
+  const draw = S.items.filter(it => it.show && (rer || changed(it)));
+  const out = $("cvOut");
+  const ejson = JSON.stringify(erase);
+  if ($("eraseMode").value === "ai" && erase.length){
+    if (S.aiKey !== ejson + $("protect").checked + S.imgVersion){
+      const mask = py("erase_mask_bytes", ejson, $("protect").checked);
+      const tmp = document.createElement("canvas"); tmp.width = S.W; tmp.height = S.H;
+      tmp.getContext("2d").drawImage(S.img, 0, 0);
+      try{ await aiInpaint(tmp, mask); S.aiCanvas = tmp; S.aiKey = ejson + $("protect").checked + S.imgVersion; }
+      catch(e){ console.error(e); alert("مقدرتش أشغّل الذكاء الاصطناعي: " + e.message + "\nهستخدم نسيج الورق."); $("eraseMode").value = "texture"; return composeNow(); }
+    }
+    out.width = S.W; out.height = S.H; out.getContext("2d").drawImage(S.aiCanvas, 0, 0);
+  } else {
+    rgbaToCanvas(py("erase_boxes_rgba", ejson, $("protect").checked), out);
+  }
+  const ctx = out.getContext("2d");
+  for (const it of draw) drawItem(ctx, it, $("fitw").checked);
+  drawStamp(ctx);
+  drawBoxes(); updateButtons();
+}
+function drawBoxes(tmp){
+  const cv = $("cvBoxes"); cv.width = S.W; cv.height = S.H;
+  const ctx = cv.getContext("2d"); ctx.drawImage(S.img, 0, 0);
+  const lw = Math.max(2, S.W / 600);
+  ctx.lineWidth = lw; ctx.font = `bold ${Math.max(12, S.W / 70)}px Arial`;
+  for (const it of S.items){
+    ctx.strokeStyle = !it.orig ? "#1f6fd1" : !it.show ? "#c0392b" : changed(it) ? "#b8892b" : "#1f8a4c";
+    if (it === S.sel){ ctx.lineWidth = lw * 2.5; }
+    ctx.strokeRect(it.x, it.y, it.w, it.h); ctx.lineWidth = lw;
+    ctx.fillStyle = ctx.strokeStyle; ctx.fillText(it.id ?? "+", it.x + 2, Math.max(14, it.y - 4));
+  }
+  ctx.setLineDash([lw * 3, lw * 2]); ctx.strokeStyle = "#e67e22";
+  for (const m of S.manual) ctx.strokeRect(m.x, m.y, m.w, m.h);
+  if (S.stamp && S.stamp.show){ ctx.strokeStyle = "#7d5fc0"; ctx.strokeRect(S.stamp.x, S.stamp.y, S.stamp.w * S.stamp.scale, S.stamp.h * S.stamp.scale); }
+  if (tmp){ ctx.strokeStyle = tmp.color; ctx.strokeRect(tmp.x, tmp.y, tmp.w, tmp.h); }
+  ctx.setLineDash([]);
+}
+
+// ---------------- أدوات الرسم على الصورة
+document.querySelectorAll("#tool button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tool button").forEach(x => x.classList.remove("on")); b.classList.add("on"); S.tool = b.dataset.t; });
+document.querySelectorAll("#mode button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#mode button").forEach(x => x.classList.remove("on")); b.classList.add("on"); S.mode = b.dataset.m; compose(); });
+$("fitw").onchange = compose;
+$("eraseMode").onchange = compose;
+(function(){
+  const cv = $("cvBoxes"); let start = null;
+  const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * S.W / r.width, y: (e.clientY - r.top) * S.H / r.height }; };
+  const rect = (a, b) => ({ x: Math.round(Math.min(a.x, b.x)), y: Math.round(Math.min(a.y, b.y)), w: Math.round(Math.abs(a.x - b.x)), h: Math.round(Math.abs(a.y - b.y)) });
+  cv.addEventListener("pointerdown", e => {
+    if (!S.analyzed) return;
+    const p = pt(e);
+    if (S.tool === "stamp" && S.stamp){
+      const st = S.stamp; S.dragStamp = { sx: p.x, sy: p.y, x0: st.x, y0: st.y }; cv.setPointerCapture(e.pointerId); return;
+    }
+    if (S.tool === "select"){
+      const hit = S.items.filter(it => p.x >= it.x && p.x <= +it.x + +it.w && p.y >= it.y && p.y <= +it.y + +it.h).pop();
+      S.sel = hit || null; drawBoxes(); renderTable(true); return;
+    }
+    start = p; cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", e => {
+    if (S.dragStamp){ const p = pt(e), d = S.dragStamp; S.stamp.x = Math.round(d.x0 + p.x - d.sx); S.stamp.y = Math.round(d.y0 + p.y - d.sy); syncStampInputs(); compose(); return; }
+    if (start) drawBoxes({ ...rect(start, pt(e)), color: S.tool === "erase" ? "#e67e22" : "#1f6fd1" }); });
+  cv.addEventListener("pointerup", e => {
+    if (S.dragStamp){ S.dragStamp = null; return; }
+    if (!start) return; const r = rect(start, pt(e)); start = null;
+    if (r.w < 4 || r.h < 4){ drawBoxes(); return; }
+    if (S.tool === "erase"){ S.manual.push(r); compose(); return; }
+    const text = prompt("اكتب الكلام الجديد:", "") ;
+    if (text === null){ drawBoxes(); return; }
+    const it = { id: null, show: true, text, ...r, size: fitSize(text || "أبجد", r.h), color: "#1d232b", align: AR.test(text) ? "right" : "left", conf: "", orig: null };
+    S.items.push(it); S.sel = it; renderTable(true); compose();
+  });
+})();
+$("btnClearManual").onclick = () => { S.manual = []; compose(); };
+$("btnAddRow").onclick = () => {
+  if (!S.analyzed) return;
+  const it = { id: null, show: true, text: "كلام جديد", x: Math.round(S.W * 0.3), y: Math.round(S.H * 0.45), w: Math.round(S.W * 0.4), h: Math.round(S.H * 0.05), color: "#1d232b", align: "right", conf: "", orig: null };
+  it.size = fitSize(it.text, it.h); S.items.push(it); S.sel = it; renderTable(true); compose();
+};
+
+// ---------------- الجدول
+function renderTable(scroll){
+  const tb = $("tbody");
+  if (!S.items.length){ tb.innerHTML = `<tr><td colspan="12" class="empty">اقرا النص الأول.</td></tr>`; return; }
+  tb.innerHTML = "";
+  S.items.forEach((it, i) => {
+    const tr = document.createElement("tr");
+    if (it === S.sel) tr.className = "sel"; if (!it.show) tr.classList.add("hidden-row");
+    const num = k => `<input type="number" data-k="${k}" value="${Math.round(+it[k] * 10) / 10}">`;
+    tr.innerHTML = `<td>${it.id ?? "جديد"}</td><td><input type="checkbox" data-k="show" ${it.show ? "checked" : ""}></td>
+      <td><textarea data-k="text" dir="auto"></textarea></td>${num("x")}${num("y")}${num("w")}${num("h")}${num("size")}`
+      .replace(/(<input type="number"[^>]*>)/g, "<td>$1</td>") +
+      `<td><input type="color" data-k="color" value="${it.color || "#000000"}"></td>
+      <td><select data-k="align"><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></td>
+      <td>${it.conf !== "" && it.conf != null ? it.conf + "%" : ""}</td><td><button class="btn" data-del title="حذف">🗑</button></td>`;
+    tr.querySelector("textarea").value = it.text;
+    tr.querySelector("select").value = it.align;
+    tr.addEventListener("input", e => {
+      const k = e.target.dataset.k; if (!k) return;
+      it[k] = k === "show" ? e.target.checked : (e.target.type === "number" ? +e.target.value : e.target.value);
+      if (k === "show") tr.classList.toggle("hidden-row", !it.show);
+      compose();
+    });
+    tr.addEventListener("focusin", () => { if (S.sel !== it){ S.sel = it; document.querySelectorAll("#tbody tr").forEach(r => r.classList.remove("sel")); tr.classList.add("sel"); drawBoxes(); } });
+    tr.querySelector("[data-del]").onclick = () => {
+      if (it.orig){ it.show = false; } else { S.items.splice(i, 1); }
+      renderTable(); compose();
+    };
+    tb.appendChild(tr);
+    if (scroll && it === S.sel) setTimeout(() => tr.scrollIntoView({ block: "nearest" }), 0);
+  });
+}
+
+// ------------------------------------------------------------ ③ وورد
+$("btnDocx").onclick = async () => {
+  busy(true, "بجهّز ملف الوورد…"); await tick();
+  try{
+    const erase = S.items.filter(it => it.orig).map(it => ({ x: it.orig.x, y: it.orig.y, w: it.orig.w, h: it.orig.h }))
+                  .concat(S.manual.map(m => ({ ...m, manual: true })));
+    const bg = rgbaToCanvas(py("erase_boxes_rgba", JSON.stringify(erase), $("protect").checked), document.createElement("canvas"));
+    const png = await canvasBytes(bg);
+    const items = S.items.map(it => ({ id: it.id, show: it.show, text: it.text, x: it.x, y: it.y, w: it.w, h: it.h, size: it.size, color: it.color, align: it.align }));
+    const bytes = py("build_docx", png, JSON.stringify(items), S.fontWord, S.W, S.H);
+    download(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), "wael_editable.docx");
+  }catch(e){ console.error(e); alert("خطأ في تجهيز الوورد: " + e.message); }
+  busy(false);
+};
+$("fDocx").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try{
+    const got = JSON.parse(py("read_docx", new Uint8Array(await f.arrayBuffer())));
+    const byId = new Map(S.items.filter(it => it.orig && it.id != null).map(it => [it.id, it]));
+    const seen = new Set();
+    const items = got.map(g => {
+      const old = !g.fromWord && byId.get(g.id);
+      if (old) seen.add(g.id);
+      return { id: old ? g.id : null, show: true, text: g.text, x: g.x, y: g.y, w: g.w, h: g.h,
+               size: g.size || fitSize(g.text, g.h), color: g.color, align: g.align, conf: old ? old.conf : "", orig: old ? old.orig : null };
+    });
+    for (const [id, old] of byId) if (!seen.has(id)) items.push({ ...old, show: false });   // مربع اتمسح في وورد
+    S.items = items; S.sel = null;
+    $("docxMsg").textContent = `✅ اتقرا ${got.length} مربع نص من الوورد — شوف النتيجة في تاب ②`;
+    renderTable(); compose();
+    document.querySelector('.tab[data-p="p2"]').click();
+  }catch(err){ console.error(err); $("docxMsg").textContent = "❌ الملف ده مش مقروء: " + err.message; }
+  e.target.value = "";
+};
+
+// ------------------------------------------------------------ ④ إزالة الخلفية
+$("btnRmbg").onclick = async () => {
+  busy(true, "بشيل الخلفية…"); await tick();
+  rgbaToCanvas(py("remove_bg_rgba", +$("tol").value, +$("soft").value), $("cvRmbg"));
+  busy(false);
+};
+
+// ------------------------------------------------------------ عام
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.remove("on")); t.classList.add("on");
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === t.dataset.p));
+});
+function updateButtons(){
+  const ready = !!(S.py && S.analyzed);
+  $("btnOcr").disabled = !ready; $("btnRmbg").disabled = !ready; $("btnDocx").disabled = !(ready && S.items.length);
+  $("btnStampLift").disabled = !(ready && S.stampRect); $("btnUpscale").disabled = !S.img;
+}
+// ================================================================ موديلات الذكاء الاصطناعي
+const MODEL_HOSTS = ["models/", "https://wailabdelsayed2027-tech.github.io/wael-image-text/models/"];
+const SESS = {};
+async function getSession(name, label){
+  if (SESS[name]) return SESS[name];
+  if (typeof ort === "undefined") throw new Error("مكتبة ONNX Runtime ما اتحمّلتش (محتاج نت أول مرة)");
+  ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+  let lastErr;
+  for (const host of MODEL_HOSTS){
+    try{
+      busy(true, `بحمّل موديل ${label} (أول مرة بس)…`);
+      const r = await fetch(host + name);
+      if (!r.ok) throw new Error(r.status + " " + host + name);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      SESS[name] = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
+      return SESS[name];
+    }catch(e){ lastErr = e; }
+  }
+  throw new Error("مش لاقي ملف الموديل " + name + " — افتح البرنامج من رابط GitHub Pages. (" + (lastErr && lastErr.message) + ")");
+}
+
+// ---------------- PaddleOCR: تحديد السطور (DB) + Tesseract يقرا كل سطر
+async function paddleLines(upCanvas, up){
+  const sess = await getSession("PP-OCRv6_det_small.onnx", "PaddleOCR");
+  busy(true, "PaddleOCR بيحدد السطور…"); await tick();
+  const W = S.W, H = S.H;
+  let r = 1; if (Math.min(W, H) < 736) r = 736 / Math.min(W, H);
+  if (Math.max(W, H) * r > 1600) r = 1600 / Math.max(W, H);
+  const w = Math.max(32, Math.round(W * r / 32) * 32), h = Math.max(32, Math.round(H * r / 32) * 32);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const cx = c.getContext("2d"); cx.imageSmoothingQuality = "high"; cx.drawImage(S.img, 0, 0, w, h);
+  const d = cx.getImageData(0, 0, w, h).data, n = w * h, inp = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++){                       // BGR + تطبيع (x/255-0.5)/0.5
+    inp[i] = d[i * 4 + 2] / 127.5 - 1; inp[n + i] = d[i * 4 + 1] / 127.5 - 1; inp[2 * n + i] = d[i * 4] / 127.5 - 1;
+  }
+  const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor("float32", inp, [1, 3, h, w]) });
+  const prob = res[sess.outputNames[0]].data;
+  const bin = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){       // threshold + dilation 2×2
+    const i = y * w + x;
+    if (prob[i] > 0.3 || (x > 0 && prob[i - 1] > 0.3) || (y > 0 && prob[i - w] > 0.3) || (x > 0 && y > 0 && prob[i - w - 1] > 0.3)) bin[i] = 1;
+  }
+  const lab = new Int32Array(n), stack = new Int32Array(n), boxes = [];
+  let cur = 0;
+  for (let s0 = 0; s0 < n; s0++){
+    if (!bin[s0] || lab[s0]) continue;
+    cur++; let sp = 0; stack[sp++] = s0; lab[s0] = cur;
+    let x0 = w, y0 = h, x1 = 0, y1 = 0, area = 0, sum = 0;
+    while (sp){
+      const i = stack[--sp], x = i % w, y = (i / w) | 0;
+      area++; sum += prob[i];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && bin[i - 1] && !lab[i - 1]){ lab[i - 1] = cur; stack[sp++] = i - 1; }
+      if (x < w - 1 && bin[i + 1] && !lab[i + 1]){ lab[i + 1] = cur; stack[sp++] = i + 1; }
+      if (y > 0 && bin[i - w] && !lab[i - w]){ lab[i - w] = cur; stack[sp++] = i - w; }
+      if (y < h - 1 && bin[i + w] && !lab[i + w]){ lab[i + w] = cur; stack[sp++] = i + w; }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (Math.min(bw, bh) < 3 || sum / area < 0.5) continue;
+    const dd = area * 1.6 / (2 * (bw + bh));
+    boxes.push({ x0: (x0 - dd) * W / w, y0: (y0 - dd) * H / h, x1: (x1 + 1 + dd) * W / w, y1: (y1 + 1 + dd) * H / h });
+  }
+  boxes.sort((a, b) => a.y0 - b.y0 || b.x0 - a.x0);
+  await S.worker.setParameters({ tessedit_pageseg_mode: "7" });           // سطر واحد
+  const lines = [];
+  for (let k = 0; k < boxes.length; k++){
+    const b = boxes[k];
+    $("ocrMsg").textContent = `بقرا السطر ${k + 1} من ${boxes.length}`;
+    const pad = 4, sx = Math.max(0, b.x0 * up - pad), sy = Math.max(0, b.y0 * up - pad);
+    const sw = Math.min(upCanvas.width - sx, (b.x1 - b.x0) * up + 2 * pad), sh = Math.min(upCanvas.height - sy, (b.y1 - b.y0) * up + 2 * pad);
+    const cc = document.createElement("canvas"); cc.width = Math.max(8, Math.round(sw)); cc.height = Math.max(8, Math.round(sh));
+    cc.getContext("2d").drawImage(upCanvas, sx, sy, sw, sh, 0, 0, cc.width, cc.height);
+    const { data } = await S.worker.recognize(cc);
+    lines.push({ text: data.text || "", confidence: data.confidence,
+                 bbox: { x0: Math.max(0, b.x0) * up, y0: Math.max(0, b.y0) * up, x1: Math.min(W, b.x1) * up, y1: Math.min(H, b.y1) * up } });
+  }
+  await S.worker.setParameters({ tessedit_pageseg_mode: $("psm").value });
+  return lines;
+}
+
+// ---------------- MI-GAN: مسح بالذكاء الاصطناعي (مربعات 512 بكسل بالمقاس الأصلي — من غير تصغير)
+async function aiInpaint(canvas, mask){
+  const sess = await getSession("migan_512.onnx", "MI-GAN");
+  const W = canvas.width, H = canvas.height, T = 512, STEP = 448;
+  let mx0 = W, my0 = H, mx1 = -1, my1 = -1;
+  for (let y = 0; y < H; y++){ const o = y * W; for (let x = 0; x < W; x++) if (mask[o + x]){ if (x < mx0) mx0 = x; if (x > mx1) mx1 = x; if (y < my0) my0 = y; if (y > my1) my1 = y; } }
+  if (mx1 < 0) return;
+  const ctx = canvas.getContext("2d");
+  const tiles = [];
+  for (let ty = Math.max(0, my0 - 32); ty <= my1; ty += STEP) for (let tx = Math.max(0, mx0 - 32); tx <= mx1; tx += STEP)
+    tiles.push([Math.min(Math.max(0, tx), Math.max(0, W - T)), Math.min(Math.max(0, ty), Math.max(0, H - T))]);
+  const n = T * T;
+  for (let k = 0; k < tiles.length; k++){
+    const [ox, oy] = tiles[k], tw = Math.min(T, W - ox), th = Math.min(T, H - oy);
+    let any = false;
+    for (let y = 0; y < th && !any; y++) for (let x = 0; x < tw; x++) if (mask[(oy + y) * W + ox + x]){ any = true; break; }
+    if (!any) continue;
+    busy(true, `الذكاء الاصطناعي بيمسح… ${k + 1}/${tiles.length}`); await tick();
+    const img = ctx.getImageData(ox, oy, tw, th), px = img.data;
+    const inp = new Float32Array(4 * n);
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++){
+      const i = y * T + x, yy = Math.min(y, th - 1), xx = Math.min(x, tw - 1), j = (yy * tw + xx) * 4;
+      const m = (y < th && x < tw && mask[(oy + y) * W + ox + x]) ? 1 : 0;
+      inp[i] = 0.5 - m;
+      inp[n + i] = (px[j] / 127.5 - 1) * (1 - m); inp[2 * n + i] = (px[j + 1] / 127.5 - 1) * (1 - m); inp[3 * n + i] = (px[j + 2] / 127.5 - 1) * (1 - m);
+    }
+    const out = (await sess.run({ [sess.inputNames[0]]: new ort.Tensor("float32", inp, [1, 4, T, T]) }))[sess.outputNames[0]].data;
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++){
+      if (!mask[(oy + y) * W + ox + x]) continue;                // برّه المسح: البكسل الأصلي زي ما هو
+      const i = y * T + x, j = (y * tw + x) * 4;
+      px[j] = out[i] * 127.5 + 127.5; px[j + 1] = out[n + i] * 127.5 + 127.5; px[j + 2] = out[2 * n + i] * 127.5 + 127.5;
+    }
+    ctx.putImageData(img, ox, oy);
+  }
+  busy(false);
+}
+
+// ---------------- Real-ESRGAN: تحسين الجودة
+async function upscaleCanvas(src, factor){
+  const sess = await getSession("realesr_general_x4v3.onnx", "Real-ESRGAN");
+  const W = src.width, H = src.height;
+  if (W * factor * H * factor > 160e6 || Math.max(W, H) * factor > 16000) throw new Error("الصورة هتبقى ضخمة جدًا — جرّب ×2 أو صغّر الصورة الأول");
+  const out = document.createElement("canvas"); out.width = W * factor; out.height = H * factor;
+  const octx = out.getContext("2d"); octx.imageSmoothingQuality = "high";
+  const sctx = src.getContext("2d"), TILE = 160, PAD = 10;
+  const total = Math.ceil(W / TILE) * Math.ceil(H / TILE); let done = 0;
+  const tc = document.createElement("canvas"), tctx = tc.getContext("2d");
+  for (let ty = 0; ty < H; ty += TILE) for (let tx = 0; tx < W; tx += TILE){
+    const x0 = Math.max(0, tx - PAD), y0 = Math.max(0, ty - PAD), x1 = Math.min(W, tx + TILE + PAD), y1 = Math.min(H, ty + TILE + PAD);
+    const w = x1 - x0, h = y1 - y0, n = w * h, d = sctx.getImageData(x0, y0, w, h).data, inp = new Float32Array(3 * n);
+    for (let i = 0; i < n; i++){ inp[i] = d[i * 4] / 255; inp[n + i] = d[i * 4 + 1] / 255; inp[2 * n + i] = d[i * 4 + 2] / 255; }
+    const o = (await sess.run({ [sess.inputNames[0]]: new ort.Tensor("float32", inp, [1, 3, h, w]) }))[sess.outputNames[0]].data;
+    const W4 = w * 4, H4 = h * 4, N4 = W4 * H4, im = new ImageData(W4, H4);
+    for (let i = 0; i < N4; i++){ im.data[i * 4] = o[i] * 255; im.data[i * 4 + 1] = o[N4 + i] * 255; im.data[i * 4 + 2] = o[2 * N4 + i] * 255; im.data[i * 4 + 3] = 255; }
+    tc.width = W4; tc.height = H4; tctx.putImageData(im, 0, 0);
+    const cw = Math.min(TILE, W - tx), ch = Math.min(TILE, H - ty);
+    octx.drawImage(tc, (tx - x0) * 4, (ty - y0) * 4, cw * 4, ch * 4, tx * factor, ty * factor, cw * factor, ch * factor);
+    done++; $("upMsg").textContent = `جاري التحسين… ${Math.round(done / total * 100)}%`;
+    if (done % 4 === 0) await tick();
+  }
+  return out;
+}
+
+// ---------------- تغيير صورة الشغل (بعد شيل الختم أو التحسين)
+async function setWorkingImage(cv, factor){
+  factor = factor || 1;
+  const c = document.createElement("canvas"); c.width = cv.width; c.height = cv.height; c.getContext("2d").drawImage(cv, 0, 0);
+  const o = $("cvOrig"); o.width = c.width; o.height = c.height; o.getContext("2d").drawImage(c, 0, 0);
+  S.img = o; S.W = c.width; S.H = c.height; S.imgVersion++; S.aiKey = null;
+  if (factor !== 1){
+    for (const it of S.items){ for (const k of ["x", "y", "w", "h", "size"]) it[k] = +it[k] * factor;
+      if (it.orig) for (const k of ["x", "y", "w", "h", "size"]) it.orig[k] = +it.orig[k] * factor; }
+    for (const m of S.manual) for (const k of ["x", "y", "w", "h"]) m[k] *= factor;
+    if (S.stamp){ S.stamp.x *= factor; S.stamp.y *= factor; S.stamp.scale *= factor; syncStampInputs(); }
+    S.stampRect = null;
+    for (const [id, mx] of [["stroke", 61], ["window", 101]]){          // سُمك الخط بيكبر مع الصورة
+      let v = Math.min(mx, Math.round(+$(id).value * factor)); if (v % 2 === 0) v += 1; $(id).value = v; $("v_" + id).textContent = v; }
+  }
+  renderTable(); drawStampSrc();
+  await analyze();
+}
+
+// ---------------- تاب ⑥
+$("btnUpscale").onclick = async () => {
+  try{ $("btnUpscale").disabled = true;
+    const r = await upscaleCanvas(S.img, +$("upFactor").value);
+    const cv = $("cvUp"); cv.width = r.width; cv.height = r.height; cv.getContext("2d").drawImage(r, 0, 0);
+    S.upFactor = +$("upFactor").value; $("btnUpUse").disabled = false;
+    $("upMsg").textContent = `✅ ${S.W}×${S.H} ← ${r.width}×${r.height}`;
+  }catch(e){ console.error(e); $("upMsg").textContent = "❌ " + e.message; }
+  busy(false); $("btnUpscale").disabled = false;
+};
+$("btnUpUse").onclick = async () => { await setWorkingImage($("cvUp"), S.upFactor); $("btnUpUse").disabled = true; $("upMsg").textContent += " — بقت هي صورة الشغل"; };
+
+// ---------------- تاب ⑤: الختم
+function drawStampSrc(tmp){
+  const cv = $("cvStampSrc"); if (!S.img) return;
+  cv.width = S.W; cv.height = S.H; const ctx = cv.getContext("2d"); ctx.drawImage(S.img, 0, 0);
+  const lw = Math.max(2, S.W / 500); ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2]); ctx.strokeStyle = "#b8892b";
+  const r = tmp || S.stampRect; if (r) ctx.strokeRect(r.x, r.y, r.w, r.h);
+  ctx.setLineDash([]);
+  if (S.stampPick){ ctx.strokeStyle = "#c0392b"; ctx.beginPath(); ctx.arc(S.stampPick.x, S.stampPick.y, lw * 4, 0, 7); ctx.stroke(); }
+}
+(function(){
+  const cv = $("cvStampSrc"); let start = null;
+  const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * S.W / r.width, y: (e.clientY - r.top) * S.H / r.height }; };
+  cv.addEventListener("pointerdown", e => { if (!S.img) return; start = pt(e); cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (!start) return; const p = pt(e);
+    drawStampSrc({ x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }); });
+  cv.addEventListener("pointerup", e => { if (!start) return; const p = pt(e);
+    const r = { x: Math.round(Math.min(start.x, p.x)), y: Math.round(Math.min(start.y, p.y)), w: Math.round(Math.abs(p.x - start.x)), h: Math.round(Math.abs(p.y - start.y)) };
+    if (r.w < 8 || r.h < 8) S.stampPick = { x: Math.round(p.x), y: Math.round(p.y) };   // دوسة = اختيار لون الختم
+    else { S.stampRect = r; S.stampPick = null; }
+    start = null; drawStampSrc(); updateButtons(); });
+})();
+$("btnStampLift").onclick = async () => {
+  busy(true, "بفصل الختم…"); await tick();
+  try{
+    const r = S.stampRect, pk = S.stampPick || { x: -1, y: -1 };
+    const res = JSON.parse(py("stamp_extract", r.x, r.y, r.w, r.h, pk.x, pk.y));
+    if (!res.ok){ $("stampMsg").textContent = "❌ " + res.msg; busy(false); return; }
+    const sc = document.createElement("canvas"); sc.width = res.w; sc.height = res.h;
+    sc.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(py("stamp_layer_rgba")), res.w, res.h), 0, 0);
+    const vis = $("cvStamp"); vis.width = res.w; vis.height = res.h; vis.getContext("2d").drawImage(sc, 0, 0);
+    rgbaToCanvas(py("unstamped_rgba"), $("cvUnstamped"));
+    S.stamp = { canvas: sc, x: res.x, y: res.y, w: res.w, h: res.h, scale: 1, rot: 0, op: 1, show: true };
+    syncStampInputs();
+    $("btnStampUse").disabled = false;
+    $("stampMsg").textContent = `✅ اتفصل الختم (لونه ${res.ink}). دوس «اشتغل على الورقة من غير الختم» وبعدين عدّل الكلام في تاب ②.`;
+  }catch(e){ console.error(e); $("stampMsg").textContent = "❌ " + e.message; }
+  busy(false);
+};
+$("btnStampUse").onclick = async () => { await setWorkingImage($("cvUnstamped"), 1); $("btnStampUse").disabled = true; compose(); };
+function syncStampInputs(){
+  const s = S.stamp; if (!s) return;
+  $("stX").value = Math.round(s.x); $("stY").value = Math.round(s.y); $("stScale").value = Math.round(s.scale * 100);
+  $("stRot").value = s.rot; $("stOp").value = Math.round(s.op * 100); $("stShow").checked = s.show;
+}
+["stX","stY","stScale","stRot","stOp","stShow"].forEach(id => $(id).addEventListener("input", () => {
+  const s = S.stamp; if (!s) return;
+  s.x = +$("stX").value; s.y = +$("stY").value; s.scale = Math.max(0.05, +$("stScale").value / 100);
+  s.rot = +$("stRot").value; s.op = Math.min(1, Math.max(0, +$("stOp").value / 100)); s.show = $("stShow").checked; compose();
+}));
+$("fStamp").onchange = async e => {
+  const f = e.target.files[0]; if (!f || !S.img) return;
+  const im = new Image(); im.src = URL.createObjectURL(f); await im.decode();
+  const sc = document.createElement("canvas"); sc.width = im.naturalWidth; sc.height = im.naturalHeight; sc.getContext("2d").drawImage(im, 0, 0);
+  const vis = $("cvStamp"); vis.width = sc.width; vis.height = sc.height; vis.getContext("2d").drawImage(sc, 0, 0);
+  const sz = Math.min(S.W, S.H) * 0.25, k = sz / Math.max(sc.width, sc.height);
+  S.stamp = { canvas: sc, x: Math.round(S.W * 0.55), y: Math.round(S.H * 0.6), w: sc.width, h: sc.height, scale: k, rot: 0, op: 1, show: true };
+  syncStampInputs(); compose(); $("stampMsg").textContent = "✅ اتحمّل الختم — حرّكه بأداة «تحريك الختم» في تاب ②";
+};
+function drawStamp(ctx){
+  const s = S.stamp; if (!s || !s.show) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";            // زي الحبر الحقيقي: بيغمّق اللي تحته من غير ما يغطيه
+  ctx.globalAlpha = s.op;
+  const w = s.w * s.scale, h = s.h * s.scale;
+  ctx.translate(s.x + w / 2, s.y + h / 2); ctx.rotate(s.rot * Math.PI / 180);
+  ctx.drawImage(s.canvas, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
+initPython();
+</script>
+</body>
+</html>
